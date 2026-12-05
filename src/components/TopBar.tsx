@@ -1,0 +1,102 @@
+import { useEffect, useRef, useState } from 'react';
+import { ChevronDown, Download, FileSpreadsheet, LineChart, Loader2, RefreshCw, Settings2, Square } from 'lucide-react';
+import type { SyncJob, TickerInfo } from '@shared/types.ts';
+import { TickerSearch } from './TickerSearch.tsx';
+
+interface Props {
+  tickers: TickerInfo[];
+  watchlist: string[];
+  onSelect: (code: string) => void;
+  job: SyncJob | null;
+  running: boolean;
+  onSyncAll: () => void;
+  onCancel: () => void;
+  onSettings: () => void;
+  excelCurrentHref: string;
+  excelWatchlistHref: string;
+  currentCode: string;
+}
+
+export function TopBar(p: Props) {
+  const [menu, setMenu] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const h = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setMenu(false);
+    };
+    window.addEventListener('mousedown', h);
+    return () => window.removeEventListener('mousedown', h);
+  }, []);
+  const pct = p.job && p.job.total ? Math.round((p.job.done / p.job.total) * 100) : 0;
+
+  return (
+    <header className="sticky top-0 z-40 border-b border-slate-200 bg-white">
+      <div className="mx-auto flex max-w-[1600px] items-center gap-3 px-4 py-2.5 lg:px-6">
+        <div className="flex shrink-0 items-center gap-2.5">
+          <span className="flex size-8 items-center justify-center rounded-lg bg-brand-600 text-white">
+            <LineChart className="size-4" />
+          </span>
+          <div className="hidden leading-tight sm:block">
+            <div className="text-sm font-bold text-slate-900">BCTC Chart</div>
+            <div className="text-[11px] text-slate-400">EPS · Doanh thu · Lợi nhuận theo quý</div>
+          </div>
+        </div>
+        <div className="flex flex-1 justify-center">
+          <TickerSearch tickers={p.tickers} watchlist={p.watchlist} onSelect={p.onSelect} />
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {p.running ? (
+            <div className="hidden items-center gap-2 rounded-xl border border-brand-200 bg-brand-50 py-1.5 pr-1.5 pl-3 md:flex">
+              <Loader2 className="size-4 animate-spin text-brand-600" />
+              <div className="w-44">
+                <div className="flex justify-between gap-2 text-[11px] font-semibold text-brand-700 tabular">
+                  <span>Đang cập nhật {p.job?.current ?? ''}</span>
+                  <span>
+                    {p.job?.done}/{p.job?.total}
+                  </span>
+                </div>
+                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-brand-100">
+                  <div className="h-full rounded-full bg-brand-600 transition-all" style={{ width: `${pct}%` }} />
+                </div>
+              </div>
+              <button className="rounded-lg p-1.5 text-brand-600 hover:bg-white" onClick={p.onCancel} title="Dừng">
+                <Square className="size-3.5 fill-current" />
+              </button>
+            </div>
+          ) : (
+            <button className="btn-ghost hidden md:inline-flex" onClick={p.onSyncAll} title="Kiểm tra quý mới cho cả danh mục">
+              <RefreshCw className="size-4" /> Cập nhật danh mục
+            </button>
+          )}
+          <div ref={ref} className="relative">
+            <button className="btn-primary" onClick={() => setMenu((m) => !m)}>
+              <FileSpreadsheet className="size-4" /> <span className="hidden sm:inline">Xuất Excel</span>
+              <ChevronDown className="size-3.5" />
+            </button>
+            {menu && (
+              <div className="absolute top-full right-0 z-50 mt-1.5 w-80 animate-fade-in rounded-xl border border-slate-300 bg-white p-1.5">
+                <a href={p.excelCurrentHref} onClick={() => setMenu(false)} className="flex items-start gap-3 rounded-xl p-3 hover:bg-slate-50">
+                  <Download className="mt-0.5 size-4 text-brand-600" />
+                  <span>
+                    <span className="block text-sm font-semibold text-slate-800">Excel mã {p.currentCode}</span>
+                    <span className="text-xs text-slate-500">Dashboard + biểu đồ động cho riêng mã đang xem</span>
+                  </span>
+                </a>
+                <a href={p.excelWatchlistHref} onClick={() => setMenu(false)} className="flex items-start gap-3 rounded-xl p-3 hover:bg-slate-50">
+                  <FileSpreadsheet className="mt-0.5 size-4 text-emerald-600" />
+                  <span>
+                    <span className="block text-sm font-semibold text-slate-800">Excel cả danh mục ({p.watchlist.length} mã)</span>
+                    <span className="text-xs text-slate-500">Gõ mã bất kỳ trong file → chart đổi theo mã & chỉ tiêu</span>
+                  </span>
+                </a>
+              </div>
+            )}
+          </div>
+          <button className="btn-icon" onClick={p.onSettings} title="Cài đặt">
+            <Settings2 className="size-4" />
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}
