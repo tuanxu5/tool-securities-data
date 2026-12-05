@@ -58,9 +58,9 @@ function QuotePanel({ q }: { q: Quote }) {
           ['Vốn hoá', q.marketCap == null ? '–' : `${nf0.format(q.marketCap / 1e9)} tỷ`],
           ['KL', q.volume == null ? '–' : nf0.format(q.volume)],
         ].map(([k, v]) => (
-          <div key={k} className="min-w-0">
-            <dt className="truncate text-slate-400">{k}</dt>
-            <dd className="truncate font-semibold text-slate-700 tabular">{v}</dd>
+          <div key={k} className="min-w-0 sm:min-w-max">
+            <dt className="truncate text-slate-400 sm:overflow-visible">{k}</dt>
+            <dd className="truncate font-semibold text-slate-700 tabular sm:overflow-visible">{v}</dd>
           </div>
         ))}
       </dl>

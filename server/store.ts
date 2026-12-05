@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import type { Settings, StockRecord, UpdateLogEntry } from '../shared/types.ts';
+import { periodLabel } from '../shared/metrics.ts';
 
 export const ROOT = path.resolve(import.meta.dirname, '..');
 export const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(ROOT, 'data');
@@ -15,10 +16,16 @@ export const VN30 = [
   'SHB', 'SSB', 'SSI', 'STB', 'TCB', 'TPB', 'VCB', 'VHM', 'VIB', 'VIC', 'VJC', 'VNM', 'VPB', 'VPL', 'VRE',
 ];
 
-/** Danh sách mã lấy từ file HOSE_FINANCE / VN30_FINANCE (255 mã HOSE + VN30) */
-export const SEED: { code: string; groups: string[] }[] = JSON.parse(
+/** Danh sách đầy đủ 3 sàn HOSE + HNX + UPCoM + VN30 (~1.521 mã) */
+export interface SeedTicker {
+  code: string;
+  name?: string;
+  groups: string[];
+}
+export const SEED: SeedTicker[] = JSON.parse(
   fsSync.readFileSync(path.join(import.meta.dirname, 'seed-tickers.json'), 'utf8'),
 );
+export const SEED_MAP = new Map(SEED.map((s) => [s.code, s]));
 export const ALL_SEED_CODES = SEED.map((s) => s.code);
 
 const DEFAULT_SETTINGS: Settings = {
@@ -51,23 +58,60 @@ export async function writeFileAtomic(file: string, data: string | Buffer) {
   await fs.rename(tmp, file);
 }
 
+const MAX_RECORD_CACHE = 300;
 const cache = new Map<string, StockRecord>();
+const summaries = new Map<string, { name?: string; lastSyncAt?: string; latestPeriod?: string }>();
+
+function putCache(code: string, rec: StockRecord) {
+  if (cache.has(code)) cache.delete(code);
+  cache.set(code, rec);
+  if (cache.size > MAX_RECORD_CACHE) {
+    const oldest = cache.keys().next().value;
+    if (oldest) cache.delete(oldest);
+  }
+}
+
+function setSummary(rec: StockRecord) {
+  const last = rec.quarter.periods.at(-1)?.key;
+  summaries.set(rec.code, {
+    name: rec.name,
+    lastSyncAt: rec.lastSyncAt,
+    latestPeriod: last ? periodLabel(last) : undefined,
+  });
+}
 
 export const store = {
   async init() {
     await ensureDirs();
+    const files = (await fs.readdir(STOCK_DIR)).filter((f) => f.endsWith('.json'));
+    for (const f of files) {
+      const rec = await readJson<StockRecord | undefined>(path.join(STOCK_DIR, f), undefined);
+      if (rec?.code) setSummary(rec);
+    }
+  },
+
+  getSummaries() {
+    return summaries;
   },
 
   async getStock(code: string): Promise<StockRecord | undefined> {
     code = code.toUpperCase();
-    if (cache.has(code)) return cache.get(code);
+    const hit = cache.get(code);
+    if (hit) {
+      putCache(code, hit);
+      return hit;
+    }
     const rec = await readJson<StockRecord | undefined>(path.join(STOCK_DIR, `${code}.json`), undefined);
-    if (rec) cache.set(code, rec);
+    if (rec) {
+      putCache(code, rec);
+      setSummary(rec);
+    }
     return rec;
   },
 
   async saveStock(rec: StockRecord) {
-    cache.set(rec.code, rec);
+    putCache(rec.code, rec);
+    setSummary(rec);
     await writeFileAtomic(path.join(STOCK_DIR, `${rec.code}.json`), JSON.stringify(rec));
   },
 

@@ -14,7 +14,7 @@ const stored = await store.listStockCodes();
 const codes = extra.length ? extra : [...new Set([...ALL_SEED_CODES, ...stored])].sort();
 
 console.log(`Đang tải logo cho ${codes.length} mã vào ${LOGOS_DIR} ...`);
-const CONCURRENCY = 6;
+const CONCURRENCY = 10;
 let idx = 0;
 let ok = 0;
 const missing: string[] = [];
@@ -27,10 +27,10 @@ async function worker() {
     const p = await ensureLogo(code, force);
     if (p) ok++;
     else missing.push(code);
-    if ((ok + missing.length) % 40 === 0 || ok + missing.length === codes.length) {
+    if ((ok + missing.length) % 200 === 0 || ok + missing.length === codes.length) {
       console.log(`  [${ok + missing.length}/${codes.length}] có logo: ${ok} · thiếu: ${missing.length}`);
     }
-    await new Promise((r) => setTimeout(r, 60));
+    await new Promise((r) => setTimeout(r, 35));
   }
 }
 

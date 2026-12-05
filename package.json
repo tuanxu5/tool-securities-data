@@ -11,6 +11,7 @@
     "start": "npm run build && tsx server/index.ts",
     "serve": "tsx server/index.ts",
     "update": "tsx scripts/update.ts",
+    "tickers": "tsx scripts/fetch-tickers.ts",
     "logos": "tsx scripts/fetch-logos.ts",
     "lint": "eslint .",
     "preview": "vite preview",

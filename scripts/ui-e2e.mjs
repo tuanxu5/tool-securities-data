@@ -102,14 +102,14 @@ await step('Menu "Thêm chỉ tiêu" nổi trên KPI (z-index) & thêm Tổng t�
 });
 
 await step('Đổi số kỳ 8 → 40 → Tất cả: số điểm thay đổi đúng', async () => {
-  await clickText('button', '8');
-  await sleep(900);
+  await clickText('main button', '8');
+  await sleep(500);
   const d8 = await countDots('chart-eps');
-  await clickText('button', 'Tất cả');
-  await sleep(1200);
+  await clickText('main button', 'Tất cả');
+  await sleep(600);
   const dAll = await countDots('chart-eps');
-  await clickText('button', '20');
-  await sleep(900);
+  await clickText('main button', '20');
+  await sleep(500);
   const d20 = await countDots('chart-eps');
   assert(d8 > 0 && d8 <= 9, `8 kỳ -> ${d8} điểm`);
   assert(dAll > d20, `Tất cả (${dAll}) phải > 20 kỳ (${d20})`);
@@ -157,7 +157,7 @@ await step('Tìm theo tên không dấu "hoa phat" ra HPG', async () => {
   await page.click('input[aria-label="Tìm mã chứng khoán"]');
   await page.keyboard.type('hoa phat');
   await sleep(400);
-  const items = await page.$$eval('input[aria-label="Tìm mã chứng khoán"] ~ * , .absolute button', (e) => e.map((x) => x.textContent));
+  const items = await page.$$eval('[role="listbox"] button', (e) => e.map((x) => x.textContent));
   assert(items.some((t) => t.includes('HPG')), 'không có HPG trong gợi ý');
   await page.keyboard.press('Escape');
   await page.$eval('input[aria-label="Tìm mã chứng khoán"]', (i) => i.blur());
@@ -172,9 +172,11 @@ await step('Mã không tồn tại "ZZZZQ" → báo lỗi thân thiện, không 
   await page.waitForFunction(() => document.body.innerText.includes('Không lấy được dữ liệu mã ZZZZQ'), { timeout: 30000 });
 });
 
-await step('Click mã ở danh sách bên trái (FPT) → chuyển mã, có logo', async () => {
+await step('Click mã ở danh sách bên trái (VN30 -> FPT) → chuyển mã, có logo', async () => {
+  await clickText('aside button', 'VN30');
+  await sleep(200);
   await page.evaluate(() => {
-    const row = [...document.querySelectorAll('aside div.group')].find((d) => d.textContent.includes('FPT') && d.textContent.includes('CTCP FPT'));
+    const row = [...document.querySelectorAll('aside div.group')].find((d) => d.textContent.includes('FPT'));
     row?.click();
   });
   await page.waitForFunction(() => document.querySelector('h1')?.textContent.includes('FPT'), { timeout: 30000 });
@@ -182,16 +184,22 @@ await step('Click mã ở danh sách bên trái (FPT) → chuyển mã, có logo
   assert(logoOk, 'logo FPT không tải');
 });
 
-await step('Tab VN30 lọc còn 30 mã; ô lọc theo tên hoạt động', async () => {
+await step('Các tab sàn (VN30 / HOSE / HNX / UPCoM) & ô lọc theo tên hoạt động', async () => {
+  const headerText = () => page.$eval('aside h2', (h) => h.parentElement.textContent);
+  assert((await headerText()).includes('(30)'), `VN30 header=${await headerText()}`);
+  await clickText('aside button', 'HNX');
+  await sleep(200);
+  assert(/\(\d{3}\)/.test(await headerText()), `HNX header=${await headerText()}`);
+  await clickText('aside button', 'UPCoM');
+  await sleep(200);
+  assert(/\(\d{3}\)/.test(await headerText()), `UPCoM header=${await headerText()}`);
   await clickText('aside button', 'VN30');
-  await sleep(300);
-  const n = await page.$$eval('aside div.group', (e) => e.length);
-  assert(n === 30, `VN30 có ${n} mã`);
+  await sleep(200);
   await page.type('aside input', 'ngân hàng');
   await sleep(300);
   const m = await page.$$eval('aside div.group', (e) => e.length);
   assert(m > 0 && m < 30, `lọc "ngân hàng" còn ${m}`);
-  await page.$eval('aside input', (i) => (i.value = ''));
+  await page.click('aside button[aria-label="Xoá bộ lọc"]');
   await clickText('aside button', 'Tất cả');
 });
 

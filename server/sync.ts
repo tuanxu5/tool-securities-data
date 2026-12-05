@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 import type { Quote, StockRecord, SyncJob } from '../shared/types.ts';
 import { isTradingHours, periodLabel } from '../shared/metrics.ts';
 import { mergeInto, VietstockClient } from './vietstock.ts';
-import { store } from './store.ts';
+import { SEED_MAP, store } from './store.ts';
 import { ensureLogo } from './logos.ts';
 import { HttpError, normalizeCode } from './errors.ts';
 
@@ -57,6 +57,7 @@ async function doSync(code: string, opts: { full?: boolean }): Promise<SyncResul
   if (full || !rec.name) {
     const { companyName } = await client.openPage(code);
     if (companyName) rec.name = companyName;
+    else if (!rec.name) rec.name = SEED_MAP.get(code)?.name;
   }
 
   const q = await client.fetchSeries(code, 'quarter', full);

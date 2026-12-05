@@ -1,16 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CornerDownLeft, Search, Star } from 'lucide-react';
+import { CornerDownLeft, Search } from 'lucide-react';
 import type { TickerInfo } from '@shared/types.ts';
 import { cx } from '../lib/format.ts';
 import { StockLogo } from './StockLogo.tsx';
 
 interface Props {
   tickers: TickerInfo[];
-  watchlist: string[];
+  watchlist?: string[];
   onSelect: (code: string) => void;
 }
 
-export function TickerSearch({ tickers, watchlist, onSelect }: Props) {
+export function TickerSearch({ tickers, onSelect }: Props) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -38,24 +38,33 @@ export function TickerSearch({ tickers, watchlist, onSelect }: Props) {
     };
   }, []);
 
+  const indexed = useMemo(
+    () =>
+      tickers.map((t) => ({
+        t,
+        normName: t.name ? t.name.normalize('NFD').replace(/\p{Diacritic}/gu, '').toUpperCase() : '',
+      })),
+    [tickers],
+  );
+
   const query = q.trim().toUpperCase();
   const results = useMemo(() => {
-    const norm = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toUpperCase();
-    const nq = norm(query);
-    const list = tickers
-      .filter((t) => !nq || t.code.startsWith(nq) || (t.name && norm(t.name).includes(nq)))
+    const nq = query.normalize('NFD').replace(/\p{Diacritic}/gu, '').toUpperCase();
+    const list = indexed
+      .filter(({ t, normName }) => !nq || t.code.startsWith(nq) || normName.includes(nq))
+      .map(({ t }) => t)
       .sort((a, b) => {
         const sa = (a.code === nq ? 0 : a.code.startsWith(nq) ? 1 : 2) - (a.synced ? 0.5 : 0);
         const sb = (b.code === nq ? 0 : b.code.startsWith(nq) ? 1 : 2) - (b.synced ? 0.5 : 0);
         return sa - sb || a.code.localeCompare(b.code);
       })
-      .slice(0, 8);
+      .slice(0, 10);
     // cho phép tra mã bất kỳ chưa có trong danh sách (HNX, UPCoM ...)
     if (/^[A-Z0-9]{3,10}$/.test(query) && !list.some((t) => t.code === query)) {
       list.unshift({ code: query, groups: [], synced: false, name: 'Tra cứu mã này trên Vietstock' });
     }
     return list;
-  }, [tickers, query]);
+  }, [indexed, query]);
 
   const choose = (code: string) => {
     onSelect(code);
@@ -99,7 +108,10 @@ export function TickerSearch({ tickers, watchlist, onSelect }: Props) {
         </kbd>
       </div>
       {open && results.length > 0 && (
-        <div className="scrollbar-thin fixed inset-x-3 top-14 z-50 max-h-[70vh] animate-fade-in overflow-y-auto rounded-xl border border-slate-300 bg-white p-1.5 sm:absolute sm:inset-x-0 sm:top-full sm:mt-1.5 sm:max-h-96">
+        <div
+          role="listbox"
+          className="scrollbar-thin fixed inset-x-3 top-14 z-50 max-h-[70vh] animate-fade-in overflow-y-auto rounded-xl border border-slate-300 bg-white p-1.5 sm:absolute sm:inset-x-0 sm:top-full sm:mt-1.5 sm:max-h-96"
+        >
           {results.map((t, i) => (
             <button
               key={t.code}
@@ -129,8 +141,7 @@ export function TickerSearch({ tickers, watchlist, onSelect }: Props) {
                   )}
                 </span>
               </span>
-              {watchlist.includes(t.code) && <Star className="size-4 fill-amber-400 text-amber-400" />}
-              {i === active && <CornerDownLeft className="size-4 text-slate-400" />}
+              {i === active && <CornerDownLeft className="size-4 shrink-0 text-slate-400" />}
             </button>
           ))}
         </div>

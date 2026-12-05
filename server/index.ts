@@ -40,26 +40,23 @@ const wrap =
 
 const codeOf = (req: Request) => normalizeCode(req.params.code);
 
-/** Danh sách mã (gợi ý tìm kiếm): seed HOSE/VN30 + các mã đã có dữ liệu */
+/** Danh sách mã (gợi ý tìm kiếm): đầy đủ 3 sàn HOSE/HNX/UPCoM/VN30 + trạng thái đồng bộ */
 app.get(
   '/api/tickers',
   wrap(async (_req, res) => {
-    const codes = await store.listStockCodes();
     const map = new Map<string, TickerInfo>();
-    for (const s of seed) map.set(s.code, { code: s.code, groups: s.groups, synced: false });
+    for (const s of seed) map.set(s.code, { code: s.code, name: s.name, groups: [...s.groups], synced: false });
     for (const c of VN30) {
       const t = map.get(c) ?? { code: c, groups: [], synced: false };
       if (!t.groups.includes('VN30')) t.groups.push('VN30');
       map.set(c, t);
     }
-    for (const c of codes) {
-      const rec = await store.getStock(c);
+    for (const [c, sum] of store.getSummaries()) {
       const t = map.get(c) ?? { code: c, groups: [], synced: false };
       t.synced = true;
-      t.name = rec?.name;
-      t.lastSyncAt = rec?.lastSyncAt;
-      const last = rec?.quarter.periods.at(-1)?.key;
-      t.latestPeriod = last ? periodLabel(last) : undefined;
+      if (sum.name) t.name = sum.name;
+      t.lastSyncAt = sum.lastSyncAt;
+      t.latestPeriod = sum.latestPeriod;
       map.set(c, t);
     }
     res.json([...map.values()].sort((a, b) => a.code.localeCompare(b.code)));
@@ -169,7 +166,7 @@ app.get(
           .map((c) => c.toUpperCase().trim())
           .filter(isValidCode),
       ),
-    ].slice(0, 1000);
+    ].slice(0, 2500);
     // Ít mã (≤5): lấy số liệu + giá mới nhất ngay. Danh mục lớn: dùng dữ liệu đã lưu (lịch tự động giữ mới)
     // và giá trong cache để file tải về ngay, không phải chờ hàng trăm request tới Vietstock.
     const small = codes.length <= 5;
@@ -236,7 +233,7 @@ function validateSettings(body: Record<string, unknown>): Partial<Settings> {
   }
   if ('watchlist' in body) {
     if (!Array.isArray(body.watchlist)) throw new HttpError(400, 'Danh mục phải là mảng mã');
-    patch.watchlist = [...new Set(body.watchlist.map((c) => String(c).toUpperCase().trim()).filter(isValidCode))].slice(0, 1000);
+    patch.watchlist = [...new Set(body.watchlist.map((c) => String(c).toUpperCase().trim()).filter(isValidCode))].slice(0, 2500);
   }
   if ('excelPath' in body) {
     const p = path.resolve(String(body.excelPath ?? ''));
