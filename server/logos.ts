@@ -87,6 +87,7 @@ export function ensureLogo(code: string, force = false): Promise<string | null> 
     const res = await fetch(`https://finance.vietstock.vn/image/${encodeURIComponent(code)}`, {
       headers: { 'User-Agent': UA, Referer: 'https://finance.vietstock.vn/' },
       redirect: 'follow',
+      signal: AbortSignal.timeout(15_000),
     });
     // Vietstock redirect sang /content/images/blank.gif (43 bytes) khi không có logo
     if (!res.ok || res.url.includes('blank.gif') || res.url.includes('no-image')) {

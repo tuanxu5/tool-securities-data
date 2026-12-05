@@ -580,9 +580,22 @@ function growth(values: (number | null)[], lag: number): number | string {
   return (a - b) / Math.abs(b);
 }
 
+/** Luôn hiển thị giờ Việt Nam (kể cả khi server đặt ở múi giờ khác, VD UTC trên cloud) */
 function fmtDate(d: Date) {
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    })
+      .formatToParts(d)
+      .map((x) => [x.type, x.value]),
+  );
+  return `${parts.day}/${parts.month}/${parts.year} ${parts.hour}:${parts.minute}`;
 }
 
 function styleHeaderRow(row: ExcelJS.Row, cols: number) {

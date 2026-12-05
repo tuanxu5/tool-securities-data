@@ -11,12 +11,15 @@
  */
 import type { PeriodInfo, Quote, RawMetric, SeriesBlock, TermType } from '../shared/types.ts';
 import { periodLabel } from '../shared/metrics.ts';
+import { HttpError } from './errors.ts';
 
 const BASE = 'https://finance.vietstock.vn';
 const UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 /** Vietstock luôn trả 5 kỳ mỗi trang bất kể PageSize */
 const PAGE_SIZE = 5;
+/** Huỷ request nếu Vietstock không phản hồi (tránh treo job hàng loạt) */
+const TIMEOUT_MS = 20_000;
 
 interface Session {
   cookies: string;
@@ -61,10 +64,17 @@ export class VietstockClient {
     this.delayMs = delayMs;
   }
 
-  private async throttle() {
-    const wait = this.lastRequestAt + this.delayMs - Date.now();
-    if (wait > 0) await sleep(wait);
-    this.lastRequestAt = Date.now();
+  private queue: Promise<void> = Promise.resolve();
+
+  /** Hàng đợi tuần tự: mọi request tới Vietstock cách nhau tối thiểu `delayMs` (an toàn khi gọi đồng thời) */
+  private throttle(): Promise<void> {
+    const turn = this.queue.then(async () => {
+      const wait = this.lastRequestAt + this.delayMs - Date.now();
+      if (wait > 0) await sleep(wait);
+      this.lastRequestAt = Date.now();
+    });
+    this.queue = turn.catch(() => undefined);
+    return turn;
   }
 
   /** Tải trang tài chính của mã -> lấy cookie, token, tên công ty */
@@ -73,11 +83,13 @@ export class VietstockClient {
     const res = await fetch(`${BASE}/${encodeURIComponent(code)}/tai-chinh.htm`, {
       headers: { 'User-Agent': UA, Accept: 'text/html', 'Accept-Language': 'vi-VN,vi;q=0.9' },
       redirect: 'follow',
+      signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    if (!res.ok) throw new Error(`Không mở được trang Vietstock (${res.status})`);
+    if (res.status === 404) throw new HttpError(404, `Không tìm thấy mã ${code} trên Vietstock`);
+    if (!res.ok) throw new HttpError(502, `Không mở được trang Vietstock (${res.status})`);
     const html = await res.text();
     const token = html.match(/__RequestVerificationToken"?\s+type="?hidden"?\s+value="?([^"\s>]+)/)?.[1];
-    if (!token) throw new Error('Không tìm thấy token xác thực trên trang Vietstock');
+    if (!token) throw new HttpError(502, 'Không tìm thấy token xác thực trên trang Vietstock');
     const cookies = res.headers
       .getSetCookie()
       .map((c) => c.split(';')[0])
@@ -131,6 +143,7 @@ export class VietstockClient {
         Origin: BASE,
       },
       redirect: 'manual',
+      signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     const text = await res.text();
     let json: unknown;
@@ -141,7 +154,7 @@ export class VietstockClient {
         this.session = undefined; // token hết hạn -> lấy lại
         return this.fetchPage(code, term, page, false);
       }
-      throw new Error(`Vietstock trả dữ liệu không hợp lệ (HTTP ${res.status})`);
+      throw new HttpError(502, `Vietstock trả dữ liệu không hợp lệ (HTTP ${res.status})`);
     }
     return parseFinanceInfo(json, term);
   }
@@ -162,6 +175,7 @@ export class VietstockClient {
         Origin: BASE,
       },
       redirect: 'manual',
+      signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     const text = await res.text();
     let j: Record<string, unknown>;
@@ -172,9 +186,9 @@ export class VietstockClient {
         this.session = undefined;
         return this.fetchQuote(code, false);
       }
-      throw new Error(`Không lấy được giá ${code} (HTTP ${res.status})`);
+      throw new HttpError(502, `Không lấy được giá ${code} (HTTP ${res.status})`);
     }
-    if (!j || !j.StockCode) throw new Error(`Không có dữ liệu giá cho mã ${code}`);
+    if (!j || !j.StockCode) throw new HttpError(404, `Không có dữ liệu giá cho mã ${code}`);
     const n = (k: string) => (typeof j[k] === 'number' && Number.isFinite(j[k]) ? (j[k] as number) : null);
     const ms = /\/Date\((\d+)\)\//.exec(String(j.TradingDate ?? ''))?.[1];
     return {

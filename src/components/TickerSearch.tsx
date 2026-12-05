@@ -65,9 +65,9 @@ export function TickerSearch({ tickers, watchlist, onSelect }: Props) {
   };
 
   return (
-    <div ref={boxRef} className="relative w-full max-w-md">
-      <div className="group flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-1.5 transition focus-within:border-brand-500 focus-within:bg-white">
-        <Search className="size-4 text-slate-400 group-focus-within:text-brand-500" />
+    <div ref={boxRef} className="relative min-w-0 w-full max-w-md">
+      <div className="group flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 py-1.5 transition focus-within:border-brand-500 focus-within:bg-white sm:px-3">
+        <Search className="size-4 shrink-0 text-slate-400 group-focus-within:text-brand-500" />
         <input
           ref={inputRef}
           value={q}
@@ -90,8 +90,8 @@ export function TickerSearch({ tickers, watchlist, onSelect }: Props) {
               setOpen(false);
             }
           }}
-          placeholder="Gõ mã chứng khoán… (VD: ACB, FPT, HPG)"
-          className="w-full bg-transparent text-sm uppercase placeholder:text-slate-400 placeholder:normal-case focus:outline-none"
+          placeholder="Gõ mã CK… (VD: ACB, FPT)"
+          className="min-w-0 w-full bg-transparent text-sm uppercase placeholder:text-slate-400 placeholder:normal-case focus:outline-none"
           aria-label="Tìm mã chứng khoán"
         />
         <kbd className="hidden rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-400 sm:block">
@@ -99,7 +99,7 @@ export function TickerSearch({ tickers, watchlist, onSelect }: Props) {
         </kbd>
       </div>
       {open && results.length > 0 && (
-        <div className="scrollbar-thin absolute top-full right-0 left-0 z-50 mt-1.5 max-h-96 animate-fade-in overflow-y-auto rounded-xl border border-slate-300 bg-white p-1.5">
+        <div className="scrollbar-thin fixed inset-x-3 top-14 z-50 max-h-[70vh] animate-fade-in overflow-y-auto rounded-xl border border-slate-300 bg-white p-1.5 sm:absolute sm:inset-x-0 sm:top-full sm:mt-1.5 sm:max-h-96">
           {results.map((t, i) => (
             <button
               key={t.code}

@@ -91,12 +91,26 @@ interface LiveState {
 }
 
 /**
- * Dữ liệu BCTC "luôn mới nhất": hiển thị ngay dữ liệu đã lưu, đồng thời lấy mới từ Vietstock
- * mỗi lần vào trang / đổi mã / quay lại tab.
+ * Dữ liệu BCTC "luôn mới nhất":
+ * - Nếu đã có trong bộ nhớ đệm -> trả về ĐỒNG BỘ ngay trong frame đầu (không nháy skeleton 1 frame).
+ * - Khi chỉ đổi Quý <-> Năm trên cùng 1 mã -> giữ nguyên view cũ mờ nhẹ trong vài chục ms chờ tải, không giật layout.
+ * - Đồng thời lấy mới từ Vietstock mỗi lần vào trang / đổi mã / quay lại tab.
  */
 export function useLiveStock(code: string, term: TermType, onNewPeriods?: (periods: string[]) => void) {
   const key = `stock:${code}:${term}`;
-  const [state, setState] = useState<LiveState>(() => ({ data: cache.get(key) as StockView | undefined, refreshing: true }));
+  const cached = cache.get(key) as StockView | undefined;
+  const [state, setState] = useState<LiveState>(() => ({ data: cached, refreshing: true }));
+  const [prevKey, setPrevKey] = useState(key);
+  if (key !== prevKey) {
+    setPrevKey(key);
+    setState((s) => ({
+      data: cached ?? (s.data?.code === code ? s.data : undefined),
+      error: undefined,
+      refreshing: true,
+      freshAt: s.data?.code === code ? s.freshAt : undefined,
+    }));
+  }
+
   const [tick, setTick] = useState(0);
   const cbRef = useRef(onNewPeriods);
   useEffect(() => {
@@ -106,22 +120,14 @@ export function useLiveStock(code: string, term: TermType, onNewPeriods?: (perio
   useEffect(() => {
     let alive = true;
     let freshDone = false;
-    Promise.resolve().then(() => {
-      if (!alive) return;
-      setState((s) => ({
-        data: (cache.get(key) as StockView | undefined) ?? (s.data?.code === code && s.data.term === term ? s.data : undefined),
-        refreshing: true,
-        freshAt: s.data?.code === code ? s.freshAt : undefined,
-      }));
-    });
-    // 1) dữ liệu đã lưu – hiển thị tức thì
+    // 1) dữ liệu đã lưu trên đĩa – hiển thị tức thì nếu chưa có trong RAM
     if (!cache.has(key)) {
       api
         .stock(code, term, 'cache')
         .then((d) => {
           if (!alive || freshDone) return;
           cache.set(key, d);
-          setState((s) => ({ ...s, data: d }));
+          setState((s) => ({ ...s, data: d, error: undefined }));
         })
         .catch(() => undefined);
     }
@@ -132,7 +138,7 @@ export function useLiveStock(code: string, term: TermType, onNewPeriods?: (perio
         freshDone = true;
         cache.set(key, d);
         if (!alive) return;
-        setState({ data: d, refreshing: false, freshAt: Date.now() });
+        setState({ data: d, error: undefined, refreshing: false, freshAt: Date.now() });
         if (d.justAdded?.length) cbRef.current?.(d.justAdded);
       })
       .catch((e: Error) => {
@@ -143,15 +149,28 @@ export function useLiveStock(code: string, term: TermType, onNewPeriods?: (perio
     };
   }, [key, code, term, tick]);
 
-  const refresh = useCallback(() => setTick((t) => t + 1), []);
+  const refresh = useCallback(() => {
+    setState((s) => ({ ...s, refreshing: true }));
+    setTick((t) => t + 1);
+  }, []);
   useOnRefocus(refresh, 60_000);
-  return { ...state, refresh };
+  const data = cached ?? (state.data?.code === code ? state.data : undefined);
+  const switchingTerm = !!data && data.term !== term;
+  return { data, error: state.error, refreshing: state.refreshing, switchingTerm, freshAt: state.freshAt, refresh };
 }
 
-/** Giá hiện tại: lấy khi vào trang/đổi mã/quay lại tab; trong giờ giao dịch tự làm mới mỗi 20 giây */
+const quoteMemCache = new Map<string, Quote>();
+
+/** Giá hiện tại: có cache RAM để đổi mã không bị nhảy layout + loading flag cho QuoteSkeleton */
 export function useQuote(code: string) {
-  const [quote, setQuote] = useState<Quote | undefined>();
-  const [error, setError] = useState<string | undefined>();
+  const cached = quoteMemCache.get(code);
+  const [quote, setQuote] = useState<Quote | undefined>(cached);
+  const [errorCode, setErrorCode] = useState<string | undefined>();
+  const [prevCode, setPrevCode] = useState(code);
+  if (code !== prevCode) {
+    setPrevCode(code);
+    setQuote(cached);
+  }
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
@@ -159,11 +178,12 @@ export function useQuote(code: string) {
     api
       .quote(code)
       .then((q) => {
+        quoteMemCache.set(code, q);
         if (!alive) return;
         setQuote(q);
-        setError(undefined);
+        setErrorCode(undefined);
       })
-      .catch((e: Error) => alive && setError(e.message));
+      .catch(() => alive && setErrorCode(code));
     return () => {
       alive = false;
     };
@@ -178,8 +198,9 @@ export function useQuote(code: string) {
 
   const refresh = useCallback(() => setTick((x) => x + 1), []);
   useOnRefocus(refresh, 15_000);
-  const current = quote?.code === code ? quote : undefined;
-  return { quote: current, error, refresh };
+  const current = quote?.code === code ? quote : cached;
+  const loading = !current && errorCode !== code;
+  return { quote: current, loading, refresh };
 }
 
 export function invalidateStock(code: string) {
@@ -220,6 +241,21 @@ export function useSyncJob(onFinish?: (job: SyncJob) => void) {
     }, 1200);
     return () => clearInterval(t);
   }, [running, jobId]);
+
+  // khi rảnh: 20 giây hỏi 1 lần để phát hiện job do lịch tự động (cron) khởi chạy
+  useEffect(() => {
+    if (running) return;
+    const t = setInterval(async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const j = await api.syncStatus();
+        if (j?.status === 'running') setJob(j);
+      } catch {
+        /* ignore */
+      }
+    }, 20_000);
+    return () => clearInterval(t);
+  }, [running]);
 
   const start = useCallback(async () => {
     const j = await api.syncWatchlist();

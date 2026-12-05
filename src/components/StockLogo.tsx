@@ -29,7 +29,7 @@ export function StockLogo({ code, name, size = 'sm', active = false }: Props) {
       <span
         className={cx(
           'inline-flex shrink-0 items-center justify-center font-extrabold tracking-wider select-none',
-          size === 'lg' && 'h-14 min-w-20 rounded-xl bg-slate-900 px-3 text-xl text-white',
+          size === 'lg' && 'h-12 w-16 rounded-xl bg-slate-900 px-2 text-base text-white sm:h-14 sm:min-w-20 sm:px-3 sm:text-xl',
           size === 'md' && 'h-9 w-12 rounded-lg bg-slate-900 text-xs text-white',
           size === 'sm' &&
             (active ? 'h-8 w-11 rounded-md bg-brand-600 text-[11px] text-white' : 'h-8 w-11 rounded-md bg-slate-100 text-[11px] text-slate-700'),
@@ -46,7 +46,7 @@ export function StockLogo({ code, name, size = 'sm', active = false }: Props) {
     <span
       className={cx(
         'inline-flex shrink-0 items-center justify-center overflow-hidden bg-white select-none',
-        size === 'lg' && 'h-14 w-24 rounded-xl border border-slate-200 p-2',
+        size === 'lg' && 'h-12 w-16 rounded-xl border border-slate-200 p-1.5 sm:h-14 sm:w-24 sm:p-2',
         size === 'md' && 'h-9 w-12 rounded-lg border border-slate-200 p-1',
         size === 'sm' &&
           cx('h-8 w-11 rounded-md border p-1', active ? 'border-brand-300' : 'border-slate-200'),

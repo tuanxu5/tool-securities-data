@@ -84,7 +84,7 @@ export const store = {
 
   async saveSettings(patch: Partial<Settings>): Promise<Settings> {
     const next = { ...(await this.getSettings()), ...patch };
-    next.watchlist = [...new Set(next.watchlist.map((c) => c.toUpperCase().trim()).filter(Boolean))];
+    next.watchlist = [...new Set(next.watchlist.map((c) => c.toUpperCase().trim()).filter((c) => /^[A-Z0-9]{2,12}$/.test(c)))];
     await writeFileAtomic(SETTINGS_FILE, JSON.stringify(next, null, 2));
     return next;
   },

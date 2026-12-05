@@ -22,7 +22,7 @@ export function Segmented<T extends string | number>({
           key={String(o.value)}
           onClick={() => onChange(o.value)}
           className={cx(
-            'rounded-md px-3 py-1.5 text-xs font-semibold transition',
+            'rounded-md px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap transition sm:px-3',
             o.value === value ? 'bg-white text-slate-900' : 'text-slate-500 hover:text-slate-700',
           )}
         >
@@ -94,12 +94,12 @@ export function Controls({ view, selected, onToggle, term, onTerm, range, onRang
         <span className="mr-1 hidden text-xs font-semibold tracking-wide text-slate-400 uppercase md:inline">Chỉ tiêu</span>
         {PRIMARY_METRICS.map(chip)}
         {extraSelected.map(chip)}
-        <div ref={moreRef} className="relative">
+        <div ref={moreRef} className="static sm:relative">
           <button className="btn-ghost py-1.5" onClick={() => setMoreOpen((o) => !o)}>
             <Plus className="size-4" /> Thêm chỉ tiêu <ChevronDown className="size-3.5" />
           </button>
           {moreOpen && (
-            <div className="scrollbar-thin absolute top-full left-0 z-50 mt-1.5 max-h-80 w-72 animate-fade-in overflow-y-auto rounded-xl border border-slate-300 bg-white p-1.5">
+            <div className="scrollbar-thin absolute inset-x-3 top-full z-50 mt-1.5 max-h-80 animate-fade-in overflow-y-auto rounded-xl border border-slate-300 bg-white p-1.5 sm:inset-x-auto sm:left-0 sm:w-72">
               {extra.map((m) => {
                 const on = selected.includes(m.key);
                 return (

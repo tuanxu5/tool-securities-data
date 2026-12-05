@@ -24,11 +24,11 @@ export function KpiCard({ def, points, term, label }: { def: MetricDef; points: 
         <span className="text-[11px] font-medium text-slate-400">{latest?.label ?? '–'}</span>
       </div>
       <div className="mt-2 flex items-end justify-between gap-2">
-        <div>
-          <div className="text-2xl font-bold tracking-tight text-slate-900 tabular">{fmtValue(def, latest?.value)}</div>
+        <div className="min-w-0">
+          <div className="truncate text-xl font-bold tracking-tight text-slate-900 tabular sm:text-2xl">{fmtValue(def, latest?.value)}</div>
           <div className="text-[11px] text-slate-400">{def.unit}</div>
         </div>
-        <div className="h-11 w-28">
+        <div className="h-10 w-20 shrink-0 xl:h-11 xl:w-28">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={spark} margin={{ top: 2, right: 2, left: 2, bottom: 2 }}>
               <defs>

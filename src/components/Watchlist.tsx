@@ -1,18 +1,22 @@
 import { useState } from 'react';
-import { ListFilter } from 'lucide-react';
+import { ListFilter, X } from 'lucide-react';
 import type { TickerInfo } from '@shared/types.ts';
 import { cx } from '../lib/format.ts';
 import { StockLogo } from './StockLogo.tsx';
+import { WatchlistSkeleton } from './Skeleton.tsx';
 
 type Tab = 'all' | 'VN30' | 'HOSE';
 
 interface Props {
   tickers: TickerInfo[];
+  loading?: boolean;
   current: string;
   onSelect: (code: string) => void;
+  drawer?: boolean;
+  onClose?: () => void;
 }
 
-export function Watchlist({ tickers, current, onSelect }: Props) {
+export function Watchlist({ tickers, loading, current, onSelect, drawer, onClose }: Props) {
   const [filter, setFilter] = useState('');
   const [tab, setTab] = useState<Tab>('all');
   const info = new Map(tickers.map((t) => [t.code, t]));
@@ -28,19 +32,33 @@ export function Watchlist({ tickers, current, onSelect }: Props) {
   const synced = base.filter((c) => info.get(c)?.synced).length;
 
   const tabs: { id: Tab; label: string }[] = [
-    { id: 'all', label: `Tất cả (${tickers.length})` },
+    { id: 'all', label: tickers.length ? `Tất cả (${tickers.length})` : 'Tất cả' },
     { id: 'VN30', label: 'VN30' },
     { id: 'HOSE', label: 'HOSE' },
   ];
 
   return (
-    <aside className="card flex max-h-[calc(100vh-6.5rem)] flex-col overflow-hidden">
+    <aside
+      className={cx(
+        'flex flex-col overflow-hidden bg-white',
+        drawer ? 'h-full w-full' : 'card max-h-[calc(100vh-5.5rem)]',
+      )}
+    >
       <div className="space-y-2.5 border-b border-slate-200 p-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-slate-800">Danh sách mã</h2>
-          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500" title="Số mã đã có dữ liệu">
-            {synced}/{base.length}
-          </span>
+          <div className="flex items-center gap-1.5">
+            {tickers.length > 0 && (
+              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500 tabular" title="Số mã đã có dữ liệu">
+                {synced}/{base.length}
+              </span>
+            )}
+            {drawer && onClose && (
+              <button className="btn-icon size-8" onClick={onClose} aria-label="Đóng danh sách">
+                <X className="size-4" />
+              </button>
+            )}
+          </div>
         </div>
         <div className="grid grid-cols-3 gap-1 rounded-lg border border-slate-200/80 bg-slate-100 p-0.5">
           {tabs.map((t) => (
@@ -57,7 +75,7 @@ export function Watchlist({ tickers, current, onSelect }: Props) {
           ))}
         </div>
         <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 focus-within:border-brand-500 focus-within:bg-white">
-          <ListFilter className="size-3.5 text-slate-400" />
+          <ListFilter className="size-3.5 shrink-0 text-slate-400" />
           <input
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
@@ -66,35 +84,45 @@ export function Watchlist({ tickers, current, onSelect }: Props) {
           />
         </div>
       </div>
+
       <div className="scrollbar-thin flex-1 overflow-y-auto p-1.5">
-        {list.map((c) => {
-          const t = info.get(c);
-          const active = c === current;
-          return (
-            <div
-              key={c}
-              className={cx(
-                'group flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 transition',
-                active ? 'bg-brand-50 ring-1 ring-brand-200 ring-inset' : 'hover:bg-slate-50',
-              )}
-              onClick={() => onSelect(c)}
-            >
-              <StockLogo code={c} name={t?.name} size="sm" active={active} />
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center justify-between gap-1.5">
-                  <span className={cx('text-xs font-bold tracking-wide', active ? 'text-brand-700' : 'text-slate-800')}>
-                    {c}
+        {loading && tickers.length === 0 ? (
+          <WatchlistSkeleton />
+        ) : (
+          <>
+            {list.map((c) => {
+              const t = info.get(c);
+              const active = c === current;
+              return (
+                <div
+                  key={c}
+                  className={cx(
+                    'group flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 transition',
+                    active ? 'bg-brand-50 ring-1 ring-brand-200 ring-inset' : 'hover:bg-slate-50',
+                  )}
+                  onClick={() => {
+                    onSelect(c);
+                    onClose?.();
+                  }}
+                >
+                  <StockLogo code={c} name={t?.name} size="sm" active={active} />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center justify-between gap-1.5">
+                      <span className={cx('text-xs font-bold tracking-wide', active ? 'text-brand-700' : 'text-slate-800')}>
+                        {c}
+                      </span>
+                      {t?.synced && t.latestPeriod && <span className="text-[10px] text-slate-400 tabular">{t.latestPeriod}</span>}
+                    </span>
+                    <span className="block truncate text-[11px] text-slate-500">
+                      {t?.name ?? 'Bấm để tải từ Vietstock'}
+                    </span>
                   </span>
-                  {t?.synced && t.latestPeriod && <span className="text-[10px] text-slate-400 tabular">{t.latestPeriod}</span>}
-                </span>
-                <span className="block truncate text-[11px] text-slate-500">
-                  {t?.name ?? 'Bấm để tải từ Vietstock'}
-                </span>
-              </span>
-            </div>
-          );
-        })}
-        {list.length === 0 && <p className="p-4 text-center text-xs text-slate-400">Không có mã phù hợp.</p>}
+                </div>
+              );
+            })}
+            {list.length === 0 && <p className="p-4 text-center text-xs text-slate-400">Không có mã phù hợp.</p>}
+          </>
+        )}
       </div>
     </aside>
   );

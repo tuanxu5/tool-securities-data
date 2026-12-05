@@ -89,36 +89,36 @@ export function MetricChart({ def, sourceName, points, term }: Props) {
   const lastIdx = points.length - 1;
 
   return (
-    <div className="card animate-fade-in overflow-hidden" id={`chart-${def.key}`}>
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-5 pt-4 pb-3">
-        <div className="flex items-center gap-3">
-          <span className="flex size-10 items-center justify-center rounded-xl" style={{ background: `${def.color}14`, color: def.color }}>
+    <div className="card overflow-hidden" id={`chart-${def.key}`}>
+      <div className="flex flex-col gap-2.5 border-b border-slate-100 px-4 pt-4 pb-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl" style={{ background: `${def.color}14`, color: def.color }}>
             <MetricIcon metric={def.key} className="size-5" />
           </span>
-          <div>
-            <h3 className="font-semibold text-slate-800">
+          <div className="min-w-0 flex-1">
+            <h3 className="truncate font-semibold text-slate-800">
               {def.label}
               <span className="ml-2 rounded-md bg-slate-100 px-1.5 py-0.5 align-middle text-[11px] font-medium text-slate-500">
                 {def.unit}
               </span>
             </h3>
-            <p className="text-xs text-slate-400">
+            <p className="truncate text-xs text-slate-400">
               {sourceName && sourceName !== def.label ? `Chỉ tiêu gốc: ${sourceName} · ` : ''}
               {points.length} {term === 'quarter' ? 'quý' : 'năm'} · {points[0].label} → {points[lastIdx].label}
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-4">
-          <div className="text-right">
-            <div className="text-xl font-bold text-slate-900 tabular">
+        <div className="flex shrink-0 items-center justify-between gap-3 sm:justify-end sm:gap-4">
+          <div className="sm:text-right">
+            <div className="text-lg font-bold text-slate-900 tabular sm:text-xl">
               {fmtValue(def, latest?.value)} <span className="text-xs font-medium text-slate-400">{def.unit}</span>
             </div>
-            <div className="mt-0.5 flex justify-end gap-1">
+            <div className="mt-0.5 flex flex-wrap gap-1 sm:justify-end">
               {term === 'quarter' && <GrowthChip v={latest?.qoq ?? null} label="QoQ" size="xs" />}
               <GrowthChip v={latest?.yoy ?? null} label="YoY" size="xs" />
             </div>
           </div>
-          <div className="flex gap-1">
+          <div className="flex shrink-0 gap-1">
             <button
               className={cx('btn-icon', showYoY && 'border-brand-200 bg-brand-50 text-brand-600')}
               onClick={() => setShowYoY((s) => !s)}
@@ -134,9 +134,13 @@ export function MetricChart({ def, sourceName, points, term }: Props) {
         </div>
       </div>
 
-      <div className={cx('px-2 pt-4 pb-2 transition-[height]', tall ? 'h-[520px]' : 'h-[340px]')}>
+      <div className={cx('px-1.5 pt-3 pb-2 transition-[height] sm:px-2 sm:pt-4', tall ? 'h-[380px] sm:h-[520px]' : 'h-[260px] sm:h-[340px]')}>
         <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart data={points} margin={{ top: 24, right: 24, left: 4, bottom: 0 }}>
+          <ComposedChart
+            key={`${points.length}-${points[0]?.period}`}
+            data={points}
+            margin={{ top: 22, right: 18, left: 0, bottom: 0 }}
+          >
             <defs>
               <linearGradient id={`g-${gid}`} x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor={def.color} stopOpacity={0.18} />
@@ -159,7 +163,7 @@ export function MetricChart({ def, sourceName, points, term }: Props) {
               axisLine={false}
               tick={{ fontSize: 11, fill: '#64748b' }}
               tickFormatter={(v: number) => fmtAxis(def, v)}
-              width={56}
+              width={48}
               domain={hasNeg ? ['auto', 'auto'] : [0, 'auto']}
             />
             {showYoY && (
@@ -192,8 +196,7 @@ export function MetricChart({ def, sourceName, points, term }: Props) {
               stroke="none"
               fill={`url(#g-${gid})`}
               connectNulls
-              isAnimationActive
-              animationDuration={600}
+              isAnimationActive={false}
               tooltipType="none"
               activeDot={false}
             />
@@ -204,7 +207,7 @@ export function MetricChart({ def, sourceName, points, term }: Props) {
               stroke={def.color}
               strokeWidth={2.25}
               connectNulls
-              animationDuration={500}
+              isAnimationActive={false}
               dot={(props) => {
                 const { cx: x, cy: y, index, payload } = props as { cx: number; cy: number; index: number; payload: ChartPoint };
                 if (x == null || y == null || payload.value == null) return <g key={index} />;

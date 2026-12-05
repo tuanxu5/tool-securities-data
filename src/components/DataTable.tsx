@@ -53,11 +53,13 @@ export function DataTable({ view, selected, range }: { view: StockView; selected
 
   return (
     <div className="card overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-100 px-4 py-3 sm:px-5">
         <div className="flex items-center gap-2">
-          <Table2 className="size-4 text-slate-400" />
-          <h3 className="font-semibold text-slate-800">Bảng số liệu</h3>
-          <span className="text-xs text-slate-400">· mỗi cột là 1 {view.term === 'quarter' ? 'quý' : 'năm'}, kỳ mới nhất ở bên phải</span>
+          <Table2 className="size-4 shrink-0 text-slate-400" />
+          <h3 className="font-semibold whitespace-nowrap text-slate-800">Bảng số liệu</h3>
+          <span className="hidden text-xs text-slate-400 md:inline">
+            · mỗi cột là 1 {view.term === 'quarter' ? 'quý' : 'năm'}, kỳ mới nhất ở bên phải
+          </span>
         </div>
         <Segmented
           value={mode}
@@ -72,17 +74,19 @@ export function DataTable({ view, selected, range }: { view: StockView; selected
         <table className="w-max min-w-full border-separate border-spacing-0 text-sm">
           <thead className="sticky top-0 z-20">
             <tr>
-              <th className="sticky left-0 z-30 min-w-64 border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-left text-xs font-semibold text-slate-500">
+              <th className="sticky left-0 z-30 w-44 max-w-44 min-w-44 border-r border-b border-slate-200 bg-slate-50 px-3 py-2.5 text-left text-xs font-semibold text-slate-500 sm:w-64 sm:max-w-64 sm:min-w-64 sm:px-4">
                 Chỉ tiêu
               </th>
-              <th className="border-b border-slate-200 bg-slate-50 px-2 py-2.5 text-left text-xs font-semibold text-slate-500">Đơn vị</th>
+              <th className="hidden border-b border-slate-200 bg-slate-50 px-2 py-2.5 text-left text-xs font-semibold text-slate-500 sm:table-cell">
+                Đơn vị
+              </th>
               {periods.map((p, i) => {
                 const isLast = i === periods.length - 1;
                 return (
                   <th
                     key={p.key}
                     className={cx(
-                      'min-w-24 border-b border-slate-200 px-3 py-2.5 text-right text-xs font-semibold whitespace-nowrap',
+                      'min-w-20 border-b border-slate-200 px-2.5 py-2.5 text-right text-xs font-semibold whitespace-nowrap sm:min-w-24 sm:px-3',
                       isLast ? 'bg-brand-600 text-white' : 'bg-slate-50 text-slate-600',
                     )}
                   >
@@ -101,19 +105,24 @@ export function DataTable({ view, selected, range }: { view: StockView; selected
               return (
                 <FragmentRows key={r.key} header={header ? r.group : undefined} colSpan={periods.length + 2}>
                   <tr className="group">
-                    <td className="sticky left-0 z-10 border-b border-slate-100 bg-white px-4 py-2 group-hover:bg-slate-50">
-                      <div className="flex items-center gap-2">
-                        {r.color && <span className="size-2.5 rounded-full" style={{ background: r.color }} />}
-                        <span className="font-medium text-slate-700">{r.name}</span>
+                    <td className="sticky left-0 z-10 w-44 max-w-44 min-w-44 border-r border-b border-slate-100 bg-white px-3 py-2 group-hover:bg-slate-50 sm:w-64 sm:max-w-64 sm:min-w-64 sm:px-4">
+                      <div className="flex items-center gap-1.5 sm:gap-2">
+                        {r.color && <span className="size-2 shrink-0 rounded-full sm:size-2.5" style={{ background: r.color }} />}
+                        <span className="truncate text-xs font-medium text-slate-700 sm:text-sm">{r.name}</span>
                       </div>
-                      {r.sub && <div className="pl-4.5 text-[11px] text-slate-400">{r.sub}</div>}
+                      <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                        <span className="sm:hidden">{r.unit}</span>
+                        {r.sub && <span className="truncate">{r.sub}</span>}
+                      </div>
                     </td>
-                    <td className="border-b border-slate-100 px-2 py-2 text-xs text-slate-400 group-hover:bg-slate-50">{r.unit}</td>
+                    <td className="hidden border-b border-slate-100 px-2 py-2 text-xs text-slate-400 group-hover:bg-slate-50 sm:table-cell">
+                      {r.unit}
+                    </td>
                     {r.cells.map((c, i) => (
                       <td
                         key={i}
                         className={cx(
-                          'border-b border-slate-100 px-3 py-2 text-right whitespace-nowrap tabular group-hover:bg-slate-50',
+                          'border-b border-slate-100 px-2.5 py-2 text-right text-xs whitespace-nowrap tabular group-hover:bg-slate-50 sm:px-3 sm:text-sm',
                           i === r.cells.length - 1 ? 'bg-brand-50/60 font-semibold text-slate-900' : 'text-slate-600',
                           c.startsWith('-') && 'text-rose-600',
                         )}

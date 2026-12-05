@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Loader2 } from 'lucide-react';
+import { AlertTriangle, RefreshCw } from 'lucide-react';
 import type { MetricKey, TermType } from '@shared/types.ts';
 import { METRIC_MAP, METRICS, periodLabel } from '@shared/metrics.ts';
 import { api } from './lib/api.ts';
+import { cx } from './lib/format.ts';
 import { preparePoints, type RangeOpt } from './lib/series.ts';
 import { invalidateStock, useLiveStock, useQuery, useQuote, useSyncJob } from './hooks/useApi.ts';
 import { TopBar } from './components/TopBar.tsx';
@@ -13,6 +14,7 @@ import { KpiCard } from './components/KpiCard.tsx';
 import { MetricChart } from './components/MetricChart.tsx';
 import { DataTable } from './components/DataTable.tsx';
 import { SettingsDrawer } from './components/SettingsDrawer.tsx';
+import { DashboardSkeleton } from './components/Skeleton.tsx';
 import { useToast } from './components/Toast.tsx';
 
 interface Prefs {
@@ -50,6 +52,7 @@ export default function App() {
   };
   const { code, term, range, metrics } = prefs;
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [listOpen, setListOpen] = useState(false);
   const [syncingOne, setSyncingOne] = useState(false);
 
   const tickersQ = useQuery('tickers', api.tickers);
@@ -57,8 +60,16 @@ export default function App() {
   const stockQ = useLiveStock(code, term, (added) =>
     toast('success', `${code} có BCTC mới: ${added.map(periodLabel).join(', ')}`, 'Đã thêm cột mới vào dữ liệu & file Excel'),
   );
-  const { quote, refresh: refreshQuote } = useQuote(code);
+  const { quote, loading: quoteLoading, refresh: refreshQuote } = useQuote(code);
   const watchlist = settingsQ.data?.watchlist ?? [];
+
+  // Đóng drawer danh sách mã trên mobile/tablet khi bấm Esc
+  useEffect(() => {
+    if (!listOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setListOpen(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [listOpen]);
 
   const sync = useSyncJob((job) => {
     const added = job.added.reduce((s, a) => s + a.periods.length, 0);
@@ -122,7 +133,8 @@ export default function App() {
     }
   };
 
-  const view = stockQ.data && stockQ.data.code === code && stockQ.data.term === term ? stockQ.data : undefined;
+  const view = stockQ.data;
+  const effectiveTerm = view?.term ?? term;
   const selectedDefs = metrics.map((k) => METRIC_MAP[k]);
   const firstMetric = metrics[0] ?? 'eps';
   const excelOne = api.excelUrl({ codes: [code], focus: code, metric: firstMetric });
@@ -132,12 +144,23 @@ export default function App() {
     metric: firstMetric,
   });
 
+  const kpiGridCols =
+    selectedDefs.length === 1
+      ? 'grid-cols-1'
+      : selectedDefs.length === 2
+        ? 'grid-cols-1 sm:grid-cols-2'
+        : selectedDefs.length === 3
+          ? 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3'
+          : 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-4';
+
   return (
     <div className="min-h-screen">
       <TopBar
         tickers={tickersQ.data ?? []}
         watchlist={watchlist}
         onSelect={select}
+        onOpenList={() => setListOpen(true)}
+        busy={stockQ.refreshing || stockQ.switchingTerm}
         job={sync.job}
         running={sync.running}
         onSyncAll={() => sync.start().catch((e: Error) => toast('error', 'Không chạy được cập nhật', e.message))}
@@ -148,25 +171,27 @@ export default function App() {
         excelWatchlistHref={excelAll}
       />
 
-      <div className="mx-auto grid max-w-[1600px] grid-cols-1 gap-5 px-4 py-5 lg:grid-cols-[260px_minmax(0,1fr)] lg:px-6">
+      <div className="mx-auto grid max-w-[1600px] grid-cols-1 gap-4 px-3 py-4 sm:gap-5 sm:px-4 sm:py-5 lg:grid-cols-[260px_minmax(0,1fr)] lg:px-6">
         <div className="hidden lg:block">
-          <div className="sticky top-[5.25rem]">
+          <div className="sticky top-[4.75rem]">
             <Watchlist
               tickers={tickersQ.data ?? []}
+              loading={tickersQ.loading}
               current={code}
               onSelect={select}
             />
           </div>
         </div>
 
-        <main className="min-w-0 space-y-5">
+        <main className="min-w-0 space-y-4 sm:space-y-5">
           <StockHeader
             view={view}
             code={code}
-            loading={!stockQ.data}
+            loading={!view && !stockQ.error}
             refreshing={stockQ.refreshing}
             freshAt={stockQ.freshAt}
             quote={quote}
+            quoteLoading={quoteLoading}
             syncing={syncingOne}
             starred={watchlist.includes(code)}
             onStar={toggleStar}
@@ -185,54 +210,76 @@ export default function App() {
           />
 
           {stockQ.error && !view && (
-            <div className="card flex items-center gap-3 border-rose-200 bg-rose-50/70 p-5 text-rose-700">
-              <AlertTriangle className="size-5" />
-              <div>
-                <p className="font-semibold">Không lấy được dữ liệu mã {code}</p>
-                <p className="text-sm">{stockQ.error}</p>
+            <div className="card flex flex-wrap items-center justify-between gap-3 border-rose-200 bg-rose-50/70 p-4 text-rose-700 sm:p-5">
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="mt-0.5 size-5 shrink-0" />
+                <div>
+                  <p className="font-semibold">Không lấy được dữ liệu mã {code}</p>
+                  <p className="text-sm">{stockQ.error}</p>
+                </div>
               </div>
+              <button className="btn-ghost text-xs" onClick={() => stockQ.refresh()}>
+                <RefreshCw className="size-3.5" /> Thử lại
+              </button>
             </div>
           )}
 
-          {!view && !stockQ.error && (
-            <div className="card flex h-80 flex-col items-center justify-center gap-3 text-slate-500">
-              <Loader2 className="size-8 animate-spin text-brand-500" />
-              <p className="text-sm">Đang lấy dữ liệu {code} mới nhất từ Vietstock… (mã mới lần đầu tải toàn bộ lịch sử ~10 giây)</p>
-            </div>
-          )}
+          {!view && !stockQ.error && <DashboardSkeleton defs={selectedDefs} code={code} />}
 
           {view && (
-            <>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+            <div
+              className={cx(
+                'space-y-4 transition-opacity duration-150 sm:space-y-5',
+                stockQ.switchingTerm && 'pointer-events-none opacity-60',
+              )}
+            >
+              <div className={cx('grid gap-4', kpiGridCols)}>
                 {selectedDefs.map((d) => (
                   <KpiCard
                     key={d.key}
                     def={d}
-                    term={term}
+                    term={effectiveTerm}
                     label={d.key === 'revenue' ? view.series.revenue?.sourceName : undefined}
-                    points={preparePoints(d, view.series[d.key], term, range, view.newPeriods)}
+                    points={preparePoints(d, view.series[d.key], effectiveTerm, range, view.newPeriods)}
                   />
                 ))}
               </div>
-              <div className="space-y-5">
+              <div className="space-y-4 sm:space-y-5">
                 {selectedDefs.map((d) => (
                   <MetricChart
-                    key={`${code}-${term}-${d.key}`}
+                    key={`${code}-${effectiveTerm}-${d.key}`}
                     def={d}
-                    term={term}
+                    term={effectiveTerm}
                     sourceName={view.series[d.key]?.sourceName}
-                    points={preparePoints(d, view.series[d.key], term, range, view.newPeriods)}
+                    points={preparePoints(d, view.series[d.key], effectiveTerm, range, view.newPeriods)}
                   />
                 ))}
               </div>
               <DataTable view={view} selected={metrics} range={range} />
-            </>
+            </div>
           )}
           <footer className="pt-2 pb-6 text-center text-xs text-slate-400">
             Dữ liệu: BCTC tóm tắt từ finance.vietstock.vn · Tiền tệ hiển thị theo tỷ đồng · EPS 4 quý (trailing) theo VNĐ
           </footer>
         </main>
       </div>
+
+      {/* Drawer danh sách mã cho Mobile & Tablet (< 1024px) */}
+      {listOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div className="absolute inset-0 animate-fade-in bg-slate-900/25" onClick={() => setListOpen(false)} />
+          <div className="relative h-full w-[min(86vw,320px)] border-r border-slate-200 bg-white">
+            <Watchlist
+              tickers={tickersQ.data ?? []}
+              loading={tickersQ.loading}
+              current={code}
+              onSelect={select}
+              drawer
+              onClose={() => setListOpen(false)}
+            />
+          </div>
+        </div>
+      )}
 
       <SettingsDrawer
         open={settingsOpen}

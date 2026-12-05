@@ -6,6 +6,7 @@ import { isTradingHours, periodLabel } from '../shared/metrics.ts';
 import { mergeInto, VietstockClient } from './vietstock.ts';
 import { store } from './store.ts';
 import { ensureLogo } from './logos.ts';
+import { HttpError, normalizeCode } from './errors.ts';
 
 export const client = new VietstockClient();
 /** phát sự kiện 'changed' (code) khi số liệu 1 mã thay đổi -> scheduler ghi lại file Excel */
@@ -31,7 +32,11 @@ const inflight = new Map<string, Promise<SyncResult>>();
  * - Các lần sau: chỉ lấy 5 kỳ gần nhất -> kỳ mới được THÊM CỘT, kỳ cũ được cập nhật lại giá trị.
  */
 export function syncStock(code: string, opts: { full?: boolean } = {}): Promise<SyncResult> {
-  code = code.toUpperCase().trim();
+  try {
+    code = normalizeCode(code);
+  } catch (e) {
+    return Promise.reject(e);
+  }
   const running = inflight.get(code);
   if (running) return running;
   const p = doSync(code, opts).finally(() => inflight.delete(code));
@@ -40,7 +45,6 @@ export function syncStock(code: string, opts: { full?: boolean } = {}): Promise<
 }
 
 async function doSync(code: string, opts: { full?: boolean }): Promise<SyncResult> {
-  if (!/^[A-Z0-9]{2,10}$/.test(code)) throw new Error(`Mã chứng khoán không hợp lệ: ${code}`);
   const existing = await store.getStock(code);
   const stale =
     !existing?.lastFullSyncAt || Date.now() - Date.parse(existing.lastFullSyncAt) > FULL_RESYNC_DAYS * 86400_000;
@@ -58,7 +62,7 @@ async function doSync(code: string, opts: { full?: boolean }): Promise<SyncResul
   const q = await client.fetchSeries(code, 'quarter', full);
   const y = await client.fetchSeries(code, 'year', full);
   if (q.periods.length === 0 && y.periods.length === 0 && !existing) {
-    throw new Error(`Không có dữ liệu tài chính cho mã ${code} trên Vietstock`);
+    throw new HttpError(404, `Không có dữ liệu tài chính cho mã ${code} trên Vietstock`);
   }
   const addedQuarters = mergeInto(rec.quarter, q);
   const addedYears = mergeInto(rec.year, y);
@@ -71,9 +75,13 @@ async function doSync(code: string, opts: { full?: boolean }): Promise<SyncResul
   if (full) rec.lastFullSyncAt = now;
   // Lần đầu tải lịch sử thì không coi là "quý mới"
   if (existing && existing.quarter.periods.length > 0) {
-    if (addedQuarters.length) rec.newPeriods = addedQuarters;
+    if (addedQuarters.length) {
+      rec.newPeriods = addedQuarters;
+      rec.newPeriodsAt = now;
+    }
   } else {
     rec.newPeriods = [];
+    rec.newPeriodsAt = undefined;
   }
   await store.saveStock(rec);
   void ensureLogo(code);
@@ -85,7 +93,7 @@ async function doSync(code: string, opts: { full?: boolean }): Promise<SyncResul
 
 /** Đảm bảo dữ liệu mới nhất: nếu đã đồng bộ trong vòng `ttlMs` thì dùng luôn, ngược lại lấy mới từ Vietstock */
 export async function ensureFresh(code: string, ttlMs = FRESH_TTL_MS): Promise<SyncResult> {
-  code = code.toUpperCase().trim();
+  code = normalizeCode(code);
   const rec = await store.getStock(code);
   if (rec?.lastSyncAt && Date.now() - Date.parse(rec.lastSyncAt) < ttlMs) {
     return { record: rec, addedQuarters: [], addedYears: [], full: false, changed: false };
@@ -102,7 +110,11 @@ export function quoteTtlMs() {
 }
 
 export function getQuote(code: string, ttlMs = quoteTtlMs()): Promise<Quote> {
-  code = code.toUpperCase().trim();
+  try {
+    code = normalizeCode(code);
+  } catch (e) {
+    return Promise.reject(e);
+  }
   const cached = quoteCache.get(code);
   if (cached && Date.now() - Date.parse(cached.fetchedAt) < ttlMs) return Promise.resolve(cached);
   const running = quoteInflight.get(code);

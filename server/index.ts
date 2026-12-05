@@ -2,25 +2,43 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { MetricKey, TermType, TickerInfo } from '../shared/types.ts';
+import type { MetricKey, Settings, TermType, TickerInfo } from '../shared/types.ts';
 import { buildView, periodLabel } from '../shared/metrics.ts';
-import { ROOT, SEED, store, VN30 } from './store.ts';
+import { DATA_DIR, ROOT, SEED, store, VN30 } from './store.ts';
 import { cancelJob, ensureFresh, getJob, getQuote, startBulkSync, syncStock, client } from './sync.ts';
 import { buildWorkbook } from './excel.ts';
 import { applySchedule, exportExcelToDisk, getQuotes, MAX_TICKER_SHEETS, runWatchlistUpdate, scheduleInfo } from './scheduler.ts';
 import { ensureLogo, LOGOS_DIR } from './logos.ts';
+import { HttpError, isValidCode, normalizeCode } from './errors.ts';
+import cron from 'node-cron';
+import { METRIC_MAP } from '../shared/metrics.ts';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const seed = SEED;
 
 const app = express();
+app.disable('x-powered-by');
 app.use(express.json({ limit: '1mb' }));
+
+/**
+ * Bảo vệ khi deploy lên server: đặt biến môi trường BASIC_AUTH="user:matkhau"
+ * để yêu cầu đăng nhập cho toàn bộ web + API. Chạy local không đặt thì bỏ qua.
+ */
+const BASIC_AUTH = process.env.BASIC_AUTH;
+if (BASIC_AUTH) {
+  const expected = `Basic ${Buffer.from(BASIC_AUTH).toString('base64')}`;
+  app.use((req, res, next) => {
+    if (req.headers.authorization === expected) return next();
+    res.setHeader('WWW-Authenticate', 'Basic realm="BCTC Chart"');
+    res.status(401).send('Cần đăng nhập');
+  });
+}
 
 const wrap =
   (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Request, res: Response, next: NextFunction) =>
     fn(req, res).catch(next);
 
-const codeOf = (req: Request) => String(req.params.code ?? '').toUpperCase().trim();
+const codeOf = (req: Request) => normalizeCode(req.params.code);
 
 /** Danh sách mã (gợi ý tìm kiếm): seed HOSE/VN30 + các mã đã có dữ liệu */
 app.get(
@@ -109,10 +127,7 @@ app.get(
 app.put(
   '/api/settings',
   wrap(async (req, res) => {
-    const body = req.body ?? {};
-    const allowed = ['autoUpdate', 'cron', 'excelPath', 'excelPerTickerSheets', 'watchlist', 'requestDelayMs'] as const;
-    const patch = Object.fromEntries(Object.entries(body).filter(([k]) => (allowed as readonly string[]).includes(k)));
-    const s = await store.saveSettings(patch);
+    const s = await store.saveSettings(validateSettings(req.body ?? {}));
     client.delayMs = s.requestDelayMs;
     await applySchedule();
     res.json({ ...s, schedule: scheduleInfo() });
@@ -148,28 +163,29 @@ app.get(
   '/api/export/excel',
   wrap(async (req, res) => {
     const settings = await store.getSettings();
-    const codes = req.query.codes
-      ? String(req.query.codes)
-          .split(',')
+    const codes = [
+      ...new Set(
+        (req.query.codes ? String(req.query.codes).split(',') : settings.watchlist)
           .map((c) => c.toUpperCase().trim())
-          .filter(Boolean)
-      : settings.watchlist;
-    // lấy mới nhất trước khi xuất: 1 mã -> luôn làm mới (TTL 60s); nhiều mã -> làm mới nếu cũ hơn 30 phút
-    // (danh mục lớn: lịch tự động đã giữ dữ liệu mới, mã chưa từng tải thì bỏ qua để không chờ lâu)
-    const ttl = codes.length === 1 ? undefined : codes.length <= 30 ? 30 * 60_000 : 2 * 3600_000;
-    for (const c of codes) {
-      if (codes.length > 30 && !(await store.getStock(c))) continue;
-      await ensureFresh(c, ttl).catch(() => undefined);
-    }
+          .filter(isValidCode),
+      ),
+    ].slice(0, 1000);
+    // Ít mã (≤5): lấy số liệu + giá mới nhất ngay. Danh mục lớn: dùng dữ liệu đã lưu (lịch tự động giữ mới)
+    // và giá trong cache để file tải về ngay, không phải chờ hàng trăm request tới Vietstock.
+    const small = codes.length <= 5;
+    if (small) for (const c of codes) await ensureFresh(c).catch(() => undefined);
     const recs = (await Promise.all(codes.map((c) => store.getStock(c)))).filter((r) => !!r);
-    const quotes = await getQuotes(recs.map((r) => r.code));
-    if (!recs.length) throw new Error('Không có dữ liệu để xuất');
+    if (!recs.length) throw new HttpError(404, 'Không có dữ liệu cho các mã yêu cầu');
+    const quotes = await getQuotes(
+      recs.map((r) => r.code),
+      { network: small },
+    );
     const perTicker =
       (req.query.perTicker != null ? req.query.perTicker === '1' : settings.excelPerTickerSheets) && recs.length <= MAX_TICKER_SHEETS;
-    const metric = (req.query.metric as MetricKey) || 'eps';
+    const metric: MetricKey = String(req.query.metric ?? '') in METRIC_MAP ? (req.query.metric as MetricKey) : 'eps';
     const buf = await buildWorkbook(recs, {
       perTickerSheets: perTicker,
-      defaultCode: String(req.query.focus ?? codes[0]).toUpperCase(),
+      defaultCode: isValidCode(req.query.focus) ? String(req.query.focus).toUpperCase() : recs[0].code,
       defaultMetric: metric,
       quotes,
     });
@@ -196,10 +212,42 @@ if (fs.existsSync(dist)) {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
-app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
-  console.error('[api]', err.message);
-  res.status(500).json({ error: err.message });
+app.use((err: Error, req: Request, res: Response, _next: NextFunction) => {
+  const status = err instanceof HttpError ? err.status : err.name === 'TimeoutError' ? 504 : 500;
+  const message = err.name === 'TimeoutError' ? 'Vietstock phản hồi quá chậm, thử lại sau' : err.message;
+  if (status >= 500) console.error('[api]', req.method, req.path, message);
+  res.status(status).json({ error: message });
 });
+
+/** Kiểm tra dữ liệu cài đặt gửi lên (tránh lịch chạy sai, ghi file ra ngoài thư mục dữ liệu, spam Vietstock) */
+function validateSettings(body: Record<string, unknown>): Partial<Settings> {
+  const patch: Partial<Settings> = {};
+  if ('autoUpdate' in body) patch.autoUpdate = Boolean(body.autoUpdate);
+  if ('excelPerTickerSheets' in body) patch.excelPerTickerSheets = Boolean(body.excelPerTickerSheets);
+  if ('cron' in body) {
+    const c = String(body.cron ?? '').trim();
+    if (!cron.validate(c)) throw new HttpError(400, `Lịch chạy (cron) không hợp lệ: "${c}"`);
+    if (/^\*\s|^\*\/[1-4]\s/.test(c)) throw new HttpError(400, 'Lịch chạy quá dày – tối thiểu 5 phút/lần');
+    patch.cron = c;
+  }
+  if ('requestDelayMs' in body) {
+    const n = Number(body.requestDelayMs);
+    patch.requestDelayMs = Number.isFinite(n) ? Math.min(5000, Math.max(150, Math.round(n))) : 350;
+  }
+  if ('watchlist' in body) {
+    if (!Array.isArray(body.watchlist)) throw new HttpError(400, 'Danh mục phải là mảng mã');
+    patch.watchlist = [...new Set(body.watchlist.map((c) => String(c).toUpperCase().trim()).filter(isValidCode))].slice(0, 1000);
+  }
+  if ('excelPath' in body) {
+    const p = path.resolve(String(body.excelPath ?? ''));
+    const allowAny = process.env.ALLOW_ANY_EXCEL_PATH === '1';
+    if (!p.toLowerCase().endsWith('.xlsx')) throw new HttpError(400, 'Đường dẫn file Excel phải kết thúc bằng .xlsx');
+    if (!allowAny && !p.startsWith(DATA_DIR + path.sep))
+      throw new HttpError(400, `File Excel phải nằm trong thư mục dữ liệu: ${DATA_DIR}`);
+    patch.excelPath = p;
+  }
+  return patch;
+}
 
 await store.init();
 client.delayMs = (await store.getSettings()).requestDelayMs;

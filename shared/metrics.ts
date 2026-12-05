@@ -62,15 +62,21 @@ const RULES: Record<MetricKey, { group?: RegExp; name: RegExp }[]> = {
     { name: /^doanh thu hoạt động/ },
     { name: /^thu nhập lãi thuần/ },
     { name: /^(tổng )?doanh thu/ },
+    { name: /^thu nhập từ hđđt/ }, // quỹ đóng / REIT
   ],
   grossProfit: [{ name: /^(lợi nhuận gộp|ln gộp)/ }],
-  profit: [{ name: /^lnst thu nhập dn/ }, { name: /^tổng lnst/ }, { name: /^lợi nhuận sau thuế/ }],
+  profit: [
+    { name: /^lnst thu nhập dn/ },
+    { name: /^tổng lnst/ },
+    { name: /^lợi nhuận sau thuế/ },
+    { name: /^kqhđ ròng được pp/ }, // quỹ: kết quả hoạt động ròng được phân phối
+  ],
   parentProfit: [{ name: /^lnst của cđ/ }, { name: /^lnst công ty mẹ/ }],
   totalAssets: [{ name: /^tổng (cộng )?tài sản/ }],
   liabilities: [{ name: /^nợ phải trả/ }],
   shortLiabilities: [{ name: /^nợ ngắn hạn/ }],
-  equity: [{ name: /^vốn chủ sở hữu/ }, { name: /^vốn và các quỹ/ }],
-  bvps: [{ name: /^bvps/ }],
+  equity: [{ name: /^vốn chủ sở hữu/ }, { name: /^vốn và các quỹ/ }, { name: /^tài sản ròng của quỹ/ }],
+  bvps: [{ name: /^bvps/ }, { name: /^giá trị tài sản ròng\/đơn vị quỹ/ }],
   pe: [{ name: /^p\/e/ }],
   ros: [{ name: /^ros$/ }],
   roe: [{ name: /^roe/ }],
@@ -120,9 +126,18 @@ export function isTradingHours(now = new Date()): boolean {
   return m >= 9 * 60 && m <= 15 * 60;
 }
 
+/** Số ngày giữ nhãn "MỚI" cho kỳ vừa được thêm */
+export const NEW_BADGE_DAYS = 7;
+
 export function buildView(rec: StockRecord, term: TermType): StockView {
   const block = term === 'quarter' ? rec.quarter : rec.year;
-  const periods: PeriodInfo[] = block.periods;
+  // Trục thời gian liên tục: quý/năm bị thiếu vẫn có cột (giá trị trống) để QoQ/YoY so đúng kỳ
+  const byKey = new Map(block.periods.map((p) => [p.key, p]));
+  const periods: PeriodInfo[] = block.periods.length
+    ? continuousPeriods(block.periods[0].key, block.periods[block.periods.length - 1].key).map(
+        (k) => byKey.get(k) ?? { key: k, label: periodLabel(k) },
+      )
+    : [];
   const series: StockView['series'] = {};
   for (const m of METRICS) {
     const src = resolveMetricName(block, m.key);
@@ -144,7 +159,8 @@ export function buildView(rec: StockRecord, term: TermType): StockView {
     businessType: rec.businessType,
     businessTypeLabel: BUSINESS_TYPES[rec.businessType ?? 1] ?? 'Doanh nghiệp',
     lastSyncAt: rec.lastSyncAt,
-    newPeriods: rec.newPeriods ?? [],
+    newPeriods:
+      rec.newPeriodsAt && Date.now() - Date.parse(rec.newPeriodsAt) < NEW_BADGE_DAYS * 86400_000 ? (rec.newPeriods ?? []) : [],
     term,
     periods,
     series,

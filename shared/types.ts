@@ -40,6 +40,8 @@ export interface StockRecord {
   lastFullSyncAt?: string;
   /** Các kỳ vừa được thêm ở lần đồng bộ gần nhất (để UI gắn nhãn "Mới") */
   newPeriods?: PeriodKey[];
+  /** thời điểm phát hiện các kỳ mới (nhãn "MỚI" chỉ hiện trong 7 ngày) */
+  newPeriodsAt?: string;
 }
 
 /** Bộ chỉ tiêu chuẩn hoá – dùng cho chart và Excel */
