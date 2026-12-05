@@ -1,4 +1,4 @@
-/** Lưu trữ dữ liệu dạng file JSON (mỗi mã 1 file) trong thư mục data/ */
+/** Lưu trữ dữ liệu dạng file JSON (mỗi mã 1 file) trong thư mục data/ + chỉ mục tóm tắt tốc độ cao */
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
@@ -8,6 +8,7 @@ import { periodLabel } from '../shared/metrics.ts';
 export const ROOT = path.resolve(import.meta.dirname, '..');
 export const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(ROOT, 'data');
 const STOCK_DIR = path.join(DATA_DIR, 'stocks');
+const SUMMARIES_FILE = path.join(DATA_DIR, 'summaries.json');
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 const LOG_FILE = path.join(DATA_DIR, 'update-log.json');
 
@@ -34,7 +35,7 @@ const DEFAULT_SETTINGS: Settings = {
   excelPath: path.join(DATA_DIR, 'exports', 'BaoCaoTaiChinh.xlsx'),
   excelPerTickerSheets: true,
   watchlist: ALL_SEED_CODES,
-  requestDelayMs: 350,
+  requestDelayMs: 300,
 };
 
 async function ensureDirs() {
@@ -53,14 +54,22 @@ async function readJson<T>(file: string, fallback: T): Promise<T> {
 /** Ghi an toàn: ghi file tạm rồi rename (tránh hỏng file khi đang ghi) */
 export async function writeFileAtomic(file: string, data: string | Buffer) {
   await fs.mkdir(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  const tmp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`;
   await fs.writeFile(tmp, data);
   await fs.rename(tmp, file);
 }
 
+export interface StockSummary {
+  name?: string;
+  lastSyncAt?: string;
+  latestPeriod?: string;
+}
+
 const MAX_RECORD_CACHE = 300;
 const cache = new Map<string, StockRecord>();
-const summaries = new Map<string, { name?: string; lastSyncAt?: string; latestPeriod?: string }>();
+const summaries = new Map<string, StockSummary>();
+let version = 1;
+let summaryTimer: NodeJS.Timeout | undefined;
 
 function putCache(code: string, rec: StockRecord) {
   if (cache.has(code)) cache.delete(code);
@@ -78,16 +87,43 @@ function setSummary(rec: StockRecord) {
     lastSyncAt: rec.lastSyncAt,
     latestPeriod: last ? periodLabel(last) : undefined,
   });
+  version++;
+}
+
+function flushSummariesSoon() {
+  clearTimeout(summaryTimer);
+  summaryTimer = setTimeout(() => {
+    const obj = Object.fromEntries(summaries.entries());
+    void writeFileAtomic(SUMMARIES_FILE, JSON.stringify(obj)).catch(() => undefined);
+  }, 1500);
 }
 
 export const store = {
   async init() {
     await ensureDirs();
+    const saved = await readJson<Record<string, StockSummary>>(SUMMARIES_FILE, {});
     const files = (await fs.readdir(STOCK_DIR)).filter((f) => f.endsWith('.json'));
-    for (const f of files) {
-      const rec = await readJson<StockRecord | undefined>(path.join(STOCK_DIR, f), undefined);
-      if (rec?.code) setSummary(rec);
+    const diskCodes = new Set(files.map((f) => f.slice(0, -5)));
+
+    for (const [c, sum] of Object.entries(saved)) {
+      if (diskCodes.has(c)) summaries.set(c, sum);
     }
+
+    // Chỉ đọc các file mới chưa có trong summaries.json (đọc song song theo cụm 32 file)
+    const missing = [...diskCodes].filter((c) => !summaries.has(c));
+    for (let i = 0; i < missing.length; i += 32) {
+      const batch = missing.slice(i, i + 32);
+      const recs = await Promise.all(batch.map((c) => readJson<StockRecord | undefined>(path.join(STOCK_DIR, `${c}.json`), undefined)));
+      for (const rec of recs) if (rec?.code) setSummary(rec);
+    }
+    if (missing.length || Object.keys(saved).length !== summaries.size) {
+      flushSummariesSoon();
+    }
+    version++;
+  },
+
+  getVersion() {
+    return version;
   },
 
   getSummaries() {
@@ -104,7 +140,10 @@ export const store = {
     const rec = await readJson<StockRecord | undefined>(path.join(STOCK_DIR, `${code}.json`), undefined);
     if (rec) {
       putCache(code, rec);
-      setSummary(rec);
+      if (!summaries.has(code)) {
+        setSummary(rec);
+        flushSummariesSoon();
+      }
     }
     return rec;
   },
@@ -113,12 +152,14 @@ export const store = {
     putCache(rec.code, rec);
     setSummary(rec);
     await writeFileAtomic(path.join(STOCK_DIR, `${rec.code}.json`), JSON.stringify(rec));
+    flushSummariesSoon();
   },
 
   async listStockCodes(): Promise<string[]> {
+    if (summaries.size > 0) return [...summaries.keys()].sort();
     await ensureDirs();
     const files = await fs.readdir(STOCK_DIR);
-    return files.filter((f) => f.endsWith('.json')).map((f) => f.replace(/\.json$/, '')).sort();
+    return files.filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort();
   },
 
   async getSettings(): Promise<Settings> {

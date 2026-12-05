@@ -1,7 +1,9 @@
+import { memo, useEffect } from 'react';
 import { Building, CalendarClock, CheckCircle2, Download, Loader2, RefreshCw, Sparkles, Star } from 'lucide-react';
 import type { Quote, StockView } from '@shared/types.ts';
 import { isTradingHours, periodLabel } from '@shared/metrics.ts';
 import { cx } from '../lib/format.ts';
+import { useQuote } from '../hooks/useApi.ts';
 import { StockLogo } from './StockLogo.tsx';
 import { Bone, QuoteSkeleton } from './Skeleton.tsx';
 
@@ -11,11 +13,11 @@ const nf2 = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
 interface Props {
   view?: StockView;
   code: string;
+  hasLogo?: boolean;
   loading: boolean;
   refreshing: boolean;
   freshAt?: number;
-  quote?: Quote;
-  quoteLoading?: boolean;
+  quoteRefreshKey?: number;
   syncing: boolean;
   starred: boolean;
   onStar: () => void;
@@ -68,14 +70,18 @@ function QuotePanel({ q }: { q: Quote }) {
   );
 }
 
-export function StockHeader(p: Props) {
-  const { view, code, loading, refreshing, freshAt, quote, quoteLoading } = p;
+export const StockHeader = memo(function StockHeader(p: Props) {
+  const { view, code, hasLogo, loading, refreshing, freshAt, quoteRefreshKey } = p;
+  const { quote, loading: quoteLoading, refresh: refreshQuote } = useQuote(code);
+  useEffect(() => {
+    if (quoteRefreshKey) refreshQuote();
+  }, [quoteRefreshKey, refreshQuote]);
   const latest = view?.periods.at(-1);
   return (
     <div className="card p-4 sm:p-5">
       <div className="flex flex-col gap-3.5 xl:flex-row xl:items-center xl:justify-between">
         <div className="flex min-w-0 items-start gap-3 sm:items-center sm:gap-4">
-          <StockLogo code={code} name={view?.name} size="lg" />
+          <StockLogo code={code} name={view?.name} size="lg" hasLogo={hasLogo} />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-md bg-slate-900 px-2 py-0.5 text-xs font-extrabold tracking-wider text-white">
@@ -158,4 +164,4 @@ export function StockHeader(p: Props) {
       </div>
     </div>
   );
-}
+});

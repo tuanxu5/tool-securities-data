@@ -16,6 +16,15 @@ export const LOGOS_DIR = path.join(ROOT, 'public', 'assets', 'logos');
 const UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 
+/** Tập mã đã có sẵn file logo PNG trong public/assets/logos (tra cứu O(1) không chạm đĩa) */
+const existingSet = new Set<string>(
+  fsSync.existsSync(LOGOS_DIR)
+    ? fsSync
+        .readdirSync(LOGOS_DIR)
+        .filter((f) => f.endsWith('.png'))
+        .map((f) => f.slice(0, -4).toUpperCase())
+    : [],
+);
 /** Các mã đã kiểm tra nhưng Vietstock không có logo (tránh gọi lại nhiều lần) */
 const missingSet = new Set<string>();
 const inflight = new Map<string, Promise<string | null>>();
@@ -25,7 +34,7 @@ export function logoFilePath(code: string): string {
 }
 
 export function hasLocalLogo(code: string): boolean {
-  return fsSync.existsSync(logoFilePath(code));
+  return existingSet.has(code.toUpperCase().trim());
 }
 
 function isPng(buf: Buffer): boolean {
@@ -76,7 +85,7 @@ export function ensureLogo(code: string, force = false): Promise<string | null> 
   code = code.toUpperCase().trim();
   if (!/^[A-Z0-9]{2,12}$/.test(code)) return Promise.resolve(null);
   const dest = logoFilePath(code);
-  if (!force && fsSync.existsSync(dest)) return Promise.resolve(dest);
+  if (!force && existingSet.has(code)) return Promise.resolve(dest);
   if (!force && missingSet.has(code)) return Promise.resolve(null);
 
   const running = inflight.get(code);
@@ -103,6 +112,7 @@ export function ensureLogo(code: string, force = false): Promise<string | null> 
     const tmp = `${dest}.${process.pid}.${Date.now()}.tmp`;
     await fs.writeFile(tmp, png);
     await fs.rename(tmp, dest);
+    existingSet.add(code);
     return dest;
   })()
     .catch(() => null)

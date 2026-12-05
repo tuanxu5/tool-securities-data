@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import type { MetricKey, TermType } from '@shared/types.ts';
 import { METRIC_MAP, METRICS, periodLabel } from '@shared/metrics.ts';
 import { api } from './lib/api.ts';
 import { cx } from './lib/format.ts';
-import { preparePoints, type RangeOpt } from './lib/series.ts';
-import { invalidateStock, useLiveStock, useQuery, useQuote, useSyncJob } from './hooks/useApi.ts';
+import { preparePoints, type ChartPoint, type RangeOpt } from './lib/series.ts';
+import { invalidateStock, useLiveStock, useQuery, useSyncJob } from './hooks/useApi.ts';
 import { TopBar } from './components/TopBar.tsx';
 import { Watchlist } from './components/Watchlist.tsx';
 import { StockHeader } from './components/StockHeader.tsx';
@@ -13,9 +13,15 @@ import { Controls } from './components/Controls.tsx';
 import { KpiCard } from './components/KpiCard.tsx';
 import { MetricChart } from './components/MetricChart.tsx';
 import { DataTable } from './components/DataTable.tsx';
-import { SettingsDrawer } from './components/SettingsDrawer.tsx';
 import { DashboardSkeleton } from './components/Skeleton.tsx';
 import { useToast } from './components/Toast.tsx';
+
+const SettingsDrawer = lazy(() =>
+  import('./components/SettingsDrawer.tsx').then((m) => ({ default: m.SettingsDrawer })),
+);
+
+const EMPTY_TICKERS: never[] = [];
+const EMPTY_WATCHLIST: string[] = [];
 
 interface Prefs {
   code: string;
@@ -32,7 +38,7 @@ function loadPrefs(): Prefs {
     const saved = { ...def, ...JSON.parse(localStorage.getItem(PREF_KEY) ?? '{}') } as Prefs;
     saved.metrics = saved.metrics.filter((m) => METRICS.some((x) => x.key === m));
     if (!saved.metrics.length) saved.metrics = def.metrics;
-    if (/^[A-Z0-9]{2,10}$/.test(hash)) saved.code = hash;
+    if (/^[A-Z0-9]{2,12}$/.test(hash)) saved.code = hash;
     return saved;
   } catch {
     return def;
@@ -42,34 +48,45 @@ function loadPrefs(): Prefs {
 export default function App() {
   const toast = useToast();
   const [prefs, setPrefsState] = useState<Prefs>(loadPrefs);
-  const setPrefs = (patch: Partial<Prefs>) => {
+  const setPrefs = useCallback((patch: Partial<Prefs>) => {
     setPrefsState((p) => {
       const next = { ...p, ...patch };
       localStorage.setItem(PREF_KEY, JSON.stringify(next));
       if (patch.code) history.replaceState(null, '', `#${next.code}`);
       return next;
     });
-  };
+  }, []);
   const { code, term, range, metrics } = prefs;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const [syncingOne, setSyncingOne] = useState(false);
+  const [quoteRefreshKey, setQuoteRefreshKey] = useState(0);
 
   const tickersQ = useQuery('tickers', api.tickers);
   const settingsQ = useQuery('settings', api.settings);
   const stockQ = useLiveStock(code, term, (added) =>
     toast('success', `${code} có BCTC mới: ${added.map(periodLabel).join(', ')}`, 'Đã thêm cột mới vào dữ liệu & file Excel'),
   );
-  const { quote, loading: quoteLoading, refresh: refreshQuote } = useQuote(code);
-  const watchlist = settingsQ.data?.watchlist ?? [];
 
-  // Đóng drawer danh sách mã trên mobile/tablet khi bấm Esc
+  const tickers = tickersQ.data ?? EMPTY_TICKERS;
+  const watchlist = settingsQ.data?.watchlist ?? EMPTY_WATCHLIST;
+  const watchSet = useMemo(() => new Set(watchlist), [watchlist]);
+  const currentTickerInfo = useMemo(() => tickers.find((t) => t.code === code), [tickers, code]);
+
+  // Khoá cuộn nền trên mobile/tablet khi mở ngăn trượt + đóng bằng Esc
   useEffect(() => {
-    if (!listOpen) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setListOpen(false);
+    if (!listOpen && !settingsOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setListOpen(false);
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [listOpen]);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [listOpen, settingsOpen]);
 
   const sync = useSyncJob((job) => {
     const added = job.added.reduce((s, a) => s + a.periods.length, 0);
@@ -84,19 +101,29 @@ export default function App() {
     tickersQ.reload();
   });
 
-  const select = (c: string) => setPrefs({ code: c.toUpperCase() });
+  const select = useCallback((c: string) => setPrefs({ code: c.toUpperCase() }), [setPrefs]);
 
-  // đang tải hàng loạt: cứ mỗi 5 mã xong thì làm mới danh sách để tên công ty/trạng thái hiện dần
-  const syncBatch = Math.floor((sync.job?.done ?? 0) / 5);
+  // Đang tải hàng loạt: mỗi 20 mã mới làm mới danh sách 1 lần để không re-render liên tục 1.521 mã
+  const syncBatch = Math.floor((sync.job?.done ?? 0) / 20);
   const reloadTickers = tickersQ.reload;
   useEffect(() => {
     if (sync.running && syncBatch > 0) reloadTickers();
   }, [syncBatch, sync.running, reloadTickers]);
 
-  const toggleMetric = (k: MetricKey) => {
-    const next = metrics.includes(k) ? metrics.filter((m) => m !== k) : [...metrics, k];
-    setPrefs({ metrics: next.length ? next : [k] });
-  };
+  const toggleMetric = useCallback(
+    (k: MetricKey) => {
+      setPrefsState((p) => {
+        const next = p.metrics.includes(k) ? p.metrics.filter((m) => m !== k) : [...p.metrics, k];
+        const updated = { ...p, metrics: next.length ? next : [k] };
+        localStorage.setItem(PREF_KEY, JSON.stringify(updated));
+        return updated;
+      });
+    },
+    [],
+  );
+
+  const handleTerm = useCallback((t: TermType) => setPrefs({ term: t }), [setPrefs]);
+  const handleRange = useCallback((r: RangeOpt) => setPrefs({ range: r }), [setPrefs]);
 
   const saveWatchlist = async (list: string[]) => {
     try {
@@ -107,10 +134,10 @@ export default function App() {
     }
   };
 
+  const starred = watchSet.has(code);
   const toggleStar = async () => {
-    const on = watchlist.includes(code);
-    await saveWatchlist(on ? watchlist.filter((c) => c !== code) : [...watchlist, code]);
-    toast('success', on ? `Đã bỏ theo dõi ${code}` : `Đã thêm ${code} vào danh mục`, on ? undefined : 'Mã này sẽ được tự động cập nhật theo lịch');
+    await saveWatchlist(starred ? watchlist.filter((c) => c !== code) : [...watchlist, code]);
+    toast('success', starred ? `Đã bỏ theo dõi ${code}` : `Đã thêm ${code} vào danh mục`, starred ? undefined : 'Mã này sẽ được tự động cập nhật theo lịch');
   };
 
   const refreshOne = async () => {
@@ -119,7 +146,7 @@ export default function App() {
       const r = await api.syncStock(code);
       invalidateStock(code);
       stockQ.refresh();
-      refreshQuote();
+      setQuoteRefreshKey((k) => k + 1);
       tickersQ.reload();
       toast(
         r.addedQuarters.length ? 'success' : 'info',
@@ -135,14 +162,24 @@ export default function App() {
 
   const view = stockQ.data;
   const effectiveTerm = view?.term ?? term;
-  const selectedDefs = metrics.map((k) => METRIC_MAP[k]);
+  const selectedDefs = useMemo(() => metrics.map((k) => METRIC_MAP[k]), [metrics]);
   const firstMetric = metrics[0] ?? 'eps';
   const excelOne = api.excelUrl({ codes: [code], focus: code, metric: firstMetric });
-  const excelAll = api.excelUrl({
-    codes: watchlist.includes(code) ? watchlist : [code, ...watchlist],
-    focus: code,
-    metric: firstMetric,
-  });
+  // Với danh mục lớn, không gắn 1.521 mã lên query string (để server lấy trực tiếp từ settings.watchlist)
+  const excelAll = useMemo(
+    () => (starred ? api.excelUrl({ focus: code, metric: firstMetric }) : api.excelUrl({ codes: [code, ...watchlist], focus: code, metric: firstMetric })),
+    [starred, code, firstMetric, watchlist],
+  );
+
+  // Tính chuỗi điểm 1 lần duy nhất mỗi khi view/term/range/metrics đổi (giữ nguyên tham chiếu khi giá nhảy hoặc job chạy)
+  const preparedMap = useMemo(() => {
+    const out = {} as Record<MetricKey, ChartPoint[]>;
+    if (!view) return out;
+    for (const d of selectedDefs) {
+      out[d.key] = preparePoints(d, view.series[d.key], effectiveTerm, range, view.newPeriods);
+    }
+    return out;
+  }, [view, selectedDefs, effectiveTerm, range]);
 
   const kpiGridCols =
     selectedDefs.length === 1
@@ -156,8 +193,9 @@ export default function App() {
   return (
     <div className="min-h-screen">
       <TopBar
-        tickers={tickersQ.data ?? []}
-        watchlist={watchlist}
+        tickers={tickers}
+        watchlistCount={watchlist.length}
+        term={term}
         onSelect={select}
         onOpenList={() => setListOpen(true)}
         busy={stockQ.refreshing || stockQ.switchingTerm}
@@ -175,9 +213,10 @@ export default function App() {
         <div className="hidden lg:block">
           <div className="sticky top-[4.75rem]">
             <Watchlist
-              tickers={tickersQ.data ?? []}
+              tickers={tickers}
               loading={tickersQ.loading}
               current={code}
+              term={term}
               onSelect={select}
             />
           </div>
@@ -187,13 +226,13 @@ export default function App() {
           <StockHeader
             view={view}
             code={code}
+            hasLogo={currentTickerInfo?.logo}
             loading={!view && !stockQ.error}
             refreshing={stockQ.refreshing}
             freshAt={stockQ.freshAt}
-            quote={quote}
-            quoteLoading={quoteLoading}
+            quoteRefreshKey={quoteRefreshKey}
             syncing={syncingOne}
-            starred={watchlist.includes(code)}
+            starred={starred}
             onStar={toggleStar}
             onRefresh={refreshOne}
             excelHref={excelOne}
@@ -204,9 +243,9 @@ export default function App() {
             selected={metrics}
             onToggle={toggleMetric}
             term={term}
-            onTerm={(t) => setPrefs({ term: t })}
+            onTerm={handleTerm}
             range={range}
-            onRange={(r) => setPrefs({ range: r })}
+            onRange={handleRange}
           />
 
           {stockQ.error && !view && (
@@ -240,7 +279,7 @@ export default function App() {
                     def={d}
                     term={effectiveTerm}
                     label={d.key === 'revenue' ? view.series.revenue?.sourceName : undefined}
-                    points={preparePoints(d, view.series[d.key], effectiveTerm, range, view.newPeriods)}
+                    points={preparedMap[d.key] ?? []}
                   />
                 ))}
               </div>
@@ -251,7 +290,7 @@ export default function App() {
                     def={d}
                     term={effectiveTerm}
                     sourceName={view.series[d.key]?.sourceName}
-                    points={preparePoints(d, view.series[d.key], effectiveTerm, range, view.newPeriods)}
+                    points={preparedMap[d.key] ?? []}
                   />
                 ))}
               </div>
@@ -270,9 +309,10 @@ export default function App() {
           <div className="absolute inset-0 animate-fade-in bg-slate-900/25" onClick={() => setListOpen(false)} />
           <div className="relative h-full w-[min(86vw,320px)] border-r border-slate-200 bg-white">
             <Watchlist
-              tickers={tickersQ.data ?? []}
+              tickers={tickers}
               loading={tickersQ.loading}
               current={code}
+              term={term}
               onSelect={select}
               drawer
               onClose={() => setListOpen(false)}
@@ -281,12 +321,16 @@ export default function App() {
         </div>
       )}
 
-      <SettingsDrawer
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        settings={settingsQ.data}
-        onSaved={(s) => settingsQ.mutate(s)}
-      />
+      {settingsOpen && (
+        <Suspense fallback={null}>
+          <SettingsDrawer
+            open={settingsOpen}
+            onClose={() => setSettingsOpen(false)}
+            settings={settingsQ.data}
+            onSaved={(s) => settingsQ.mutate(s)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

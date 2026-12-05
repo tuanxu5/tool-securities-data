@@ -1,17 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { CornerDownLeft, Search } from 'lucide-react';
-import type { TickerInfo } from '@shared/types.ts';
+import type { TermType, TickerInfo } from '@shared/types.ts';
 import { cx } from '../lib/format.ts';
+import { prefetchStock } from '../hooks/useApi.ts';
 import { StockLogo } from './StockLogo.tsx';
 
 interface Props {
   tickers: TickerInfo[];
   watchlist?: string[];
+  term?: TermType;
   onSelect: (code: string) => void;
 }
 
-export function TickerSearch({ tickers, onSelect }: Props) {
+export const TickerSearch = memo(function TickerSearch({ tickers, term = 'quarter', onSelect }: Props) {
   const [q, setQ] = useState('');
+  const deferredQ = useDeferredValue(q);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -47,7 +50,7 @@ export function TickerSearch({ tickers, onSelect }: Props) {
     [tickers],
   );
 
-  const query = q.trim().toUpperCase();
+  const query = deferredQ.trim().toUpperCase();
   const results = useMemo(() => {
     const nq = query.normalize('NFD').replace(/\p{Diacritic}/gu, '').toUpperCase();
     const list = indexed
@@ -115,14 +118,18 @@ export function TickerSearch({ tickers, onSelect }: Props) {
           {results.map((t, i) => (
             <button
               key={t.code}
-              onMouseEnter={() => setActive(i)}
+              onMouseEnter={() => {
+                setActive(i);
+                if (t.synced) prefetchStock(t.code, term);
+              }}
+              onTouchStart={() => t.synced && prefetchStock(t.code, term)}
               onClick={() => choose(t.code)}
               className={cx(
                 'flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition',
                 i === active ? 'bg-brand-50' : 'hover:bg-slate-50',
               )}
             >
-              <StockLogo code={t.code} name={t.name} size="md" />
+              <StockLogo code={t.code} name={t.name} size="md" hasLogo={t.logo} />
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-2 text-sm">
                   <span className="font-bold tracking-wide text-slate-900">{t.code}</span>
@@ -148,4 +155,4 @@ export function TickerSearch({ tickers, onSelect }: Props) {
       )}
     </div>
   );
-}
+});

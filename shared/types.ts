@@ -101,6 +101,7 @@ export interface TickerInfo {
   name?: string;
   groups: string[];
   synced: boolean;
+  logo?: boolean;
   lastSyncAt?: string;
   latestPeriod?: string;
 }

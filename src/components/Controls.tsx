@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { memo, useState, useRef, useEffect } from 'react';
 import { Check, ChevronDown, Plus } from 'lucide-react';
 import type { MetricKey, StockView, TermType } from '@shared/types.ts';
 import { METRICS, METRIC_MAP, PRIMARY_METRICS } from '@shared/metrics.ts';
@@ -6,14 +6,14 @@ import { cx } from '../lib/format.ts';
 import type { RangeOpt } from '../lib/series.ts';
 import { MetricIcon } from './MetricIcon.tsx';
 
-export function Segmented<T extends string | number>({
+export function Segmented<const T extends string | number>({
   value,
   options,
   onChange,
 }: {
   value: T;
-  options: { value: T; label: string }[];
-  onChange: (v: T) => void;
+  options: readonly { value: T; label: string }[];
+  onChange: (v: NoInfer<T>) => void;
 }) {
   return (
     <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
@@ -43,7 +43,7 @@ interface Props {
   onRange: (r: RangeOpt) => void;
 }
 
-export function Controls({ view, selected, onToggle, term, onTerm, range, onRange }: Props) {
+export const Controls = memo(function Controls({ view, selected, onToggle, term, onTerm, range, onRange }: Props) {
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -151,4 +151,4 @@ export function Controls({ view, selected, onToggle, term, onTerm, range, onRang
       </div>
     </div>
   );
-}
+});

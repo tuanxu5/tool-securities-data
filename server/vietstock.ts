@@ -54,32 +54,52 @@ export interface FetchedPage {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+export type RequestPriority = 'high' | 'low';
+
 export class VietstockClient {
   private session?: Session;
   private sessionPromise?: Promise<Session>;
   delayMs: number;
   private lastRequestAt = 0;
+  private highWaiters: (() => void)[] = [];
+  private lowWaiters: (() => void)[] = [];
+  private draining = false;
 
-  constructor(delayMs = 350) {
+  constructor(delayMs = 300) {
     this.delayMs = delayMs;
   }
 
-  private queue: Promise<void> = Promise.resolve();
-
-  /** Hàng đợi tuần tự: mọi request tới Vietstock cách nhau tối thiểu `delayMs` (an toàn khi gọi đồng thời) */
-  private throttle(): Promise<void> {
-    const turn = this.queue.then(async () => {
-      const wait = this.lastRequestAt + this.delayMs - Date.now();
-      if (wait > 0) await sleep(wait);
-      this.lastRequestAt = Date.now();
+  /**
+   * Hàng đợi ưu tiên:
+   * - Request của người dùng đang xem mã ('high') luôn được chen lên trước job cào nền ('low'),
+   *   giúp bấm mở bất kỳ mã nào trong 1.521 mã vẫn phản hồi tức thì kể cả khi server đang cào hàng loạt.
+   */
+  private throttle(priority: RequestPriority = 'high'): Promise<void> {
+    return new Promise<void>((resolve) => {
+      if (priority === 'high') this.highWaiters.push(resolve);
+      else this.lowWaiters.push(resolve);
+      void this.drain();
     });
-    this.queue = turn.catch(() => undefined);
-    return turn;
+  }
+
+  private async drain() {
+    if (this.draining) return;
+    this.draining = true;
+    while (this.highWaiters.length > 0 || this.lowWaiters.length > 0) {
+      const isHigh = this.highWaiters.length > 0;
+      const gap = isHigh ? Math.min(this.delayMs, 110) : this.delayMs;
+      const wait = this.lastRequestAt + gap - Date.now();
+      if (wait > 0) await sleep(wait);
+      const next = this.highWaiters.shift() ?? this.lowWaiters.shift();
+      this.lastRequestAt = Date.now();
+      next?.();
+    }
+    this.draining = false;
   }
 
   /** Tải trang tài chính của mã -> lấy cookie, token, tên công ty */
-  async openPage(code: string): Promise<{ session: Session; companyName?: string }> {
-    await this.throttle();
+  async openPage(code: string, priority: RequestPriority = 'high'): Promise<{ session: Session; companyName?: string }> {
+    await this.throttle(priority);
     const res = await fetch(`${BASE}/${encodeURIComponent(code)}/tai-chinh.htm`, {
       headers: { 'User-Agent': UA, Accept: 'text/html', 'Accept-Language': 'vi-VN,vi;q=0.9' },
       redirect: 'follow',
@@ -119,9 +139,15 @@ export class VietstockClient {
     return this.sessionPromise;
   }
 
-  async fetchPage(code: string, term: TermType, page: number, retry = true): Promise<FetchedPage> {
+  async fetchPage(
+    code: string,
+    term: TermType,
+    page: number,
+    retry = true,
+    priority: RequestPriority = 'high',
+  ): Promise<FetchedPage> {
     const session = await this.getSession(code);
-    await this.throttle();
+    await this.throttle(priority);
     const body = new URLSearchParams({
       Code: code,
       Page: String(page),
@@ -152,7 +178,7 @@ export class VietstockClient {
     } catch {
       if (retry) {
         this.session = undefined; // token hết hạn -> lấy lại
-        return this.fetchPage(code, term, page, false);
+        return this.fetchPage(code, term, page, false, priority);
       }
       throw new HttpError(502, `Vietstock trả dữ liệu không hợp lệ (HTTP ${res.status})`);
     }
@@ -160,9 +186,9 @@ export class VietstockClient {
   }
 
   /** Giá giao dịch hiện tại + P/E, P/B, vốn hoá (endpoint mà trang Vietstock dùng để hiển thị bảng giá) */
-  async fetchQuote(code: string, retry = true): Promise<Quote> {
+  async fetchQuote(code: string, retry = true, priority: RequestPriority = 'high'): Promise<Quote> {
     const session = await this.getSession(code);
-    await this.throttle();
+    await this.throttle(priority);
     const res = await fetch(`${BASE}/company/tradinginfo`, {
       method: 'POST',
       body: new URLSearchParams({ code, s: '0', t: '', __RequestVerificationToken: session.token }),
@@ -184,7 +210,7 @@ export class VietstockClient {
     } catch {
       if (retry) {
         this.session = undefined;
-        return this.fetchQuote(code, false);
+        return this.fetchQuote(code, false, priority);
       }
       throw new HttpError(502, `Không lấy được giá ${code} (HTTP ${res.status})`);
     }
@@ -223,18 +249,32 @@ export class VietstockClient {
    * - full=true: lấy toàn bộ lịch sử (duyệt hết các trang)
    * - full=false: chỉ trang 1 (5 kỳ gần nhất) – đủ để phát hiện quý mới & cập nhật số liệu soát xét/kiểm toán
    */
-  async fetchSeries(code: string, term: TermType, full: boolean, maxPages = 40): Promise<SeriesBlock & { businessType?: number }> {
+  async fetchSeries(
+    code: string,
+    term: TermType,
+    full: boolean,
+    maxPages = 40,
+    priority: RequestPriority = 'high',
+  ): Promise<SeriesBlock & { businessType?: number }> {
     const merged: SeriesBlock & { businessType?: number } = { periods: [], metrics: {} };
-    const first = await this.fetchPage(code, term, 1);
+    const first = await this.fetchPage(code, term, 1, true, priority);
     mergeInto(merged, first);
     merged.totalRows = first.totalRows;
     merged.businessType = first.businessType;
     if (full && first.periods.length > 0) {
       const pages = Math.min(maxPages, Math.ceil((first.totalRows || 0) / PAGE_SIZE));
-      for (let p = 2; p <= pages; p++) {
-        const pg = await this.fetchPage(code, term, p);
-        if (pg.periods.length === 0) break;
-        mergeInto(merged, pg);
+      // Khi người dùng mở trực tiếp 1 mã mới ('high'), tải theo cụm 3 trang song song (điều tiết bởi throttle)
+      const batchSize = priority === 'high' ? 3 : 1;
+      for (let p = 2; p <= pages; p += batchSize) {
+        const nums: number[] = [];
+        for (let k = p; k < p + batchSize && k <= pages; k++) nums.push(k);
+        const batch = await Promise.all(nums.map((n) => this.fetchPage(code, term, n, true, priority)));
+        let empty = false;
+        for (const pg of batch) {
+          if (pg.periods.length === 0) empty = true;
+          else mergeInto(merged, pg);
+        }
+        if (empty) break;
       }
     }
     return merged;

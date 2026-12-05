@@ -71,7 +71,7 @@ events.on('changed', async (code: string) => {
     exportExcelToDisk()
       .then((r) => console.log(`[excel] ${code} thay đổi -> đã ghi lại ${r.path}`))
       .catch((e) => console.warn('[excel] lỗi ghi file:', (e as Error).message));
-  }, 5000);
+  }, 30_000);
 });
 
 export async function runWatchlistUpdate(source: 'auto' | 'manual'): Promise<SyncJob> {
@@ -85,8 +85,9 @@ export async function runWatchlistUpdate(source: 'auto' | 'manual'): Promise<Syn
         : `Đã kiểm tra ${job.done} mã – chưa có quý mới`;
     if (job.errors.length) message += ` · ${job.errors.length} lỗi`;
     // luôn xuất lại Excel: cập nhật giá hiện tại + số liệu điều chỉnh (soát xét/kiểm toán)
+    // Chỉ lấy giá mạng trực tiếp khi danh mục nhỏ (<= 60 mã), còn 1.500 mã dùng giá cache sẵn để không tốn 5 phút sau mỗi job
     try {
-      const r = await exportExcelToDisk(settings.watchlist, { liveQuotes: true });
+      const r = await exportExcelToDisk(settings.watchlist, { liveQuotes: settings.watchlist.length <= 60 });
       message += ` · Excel: ${r.path}`;
     } catch (e) {
       message += ` · Lỗi xuất Excel: ${(e as Error).message}`;

@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { ChevronDown, Download, FileSpreadsheet, LineChart, Loader2, Menu, RefreshCw, Settings2, Square } from 'lucide-react';
-import type { SyncJob, TickerInfo } from '@shared/types.ts';
+import type { SyncJob, TermType, TickerInfo } from '@shared/types.ts';
 import { TickerSearch } from './TickerSearch.tsx';
 
 interface Props {
   tickers: TickerInfo[];
-  watchlist: string[];
+  watchlistCount: number;
+  term: TermType;
   onSelect: (code: string) => void;
   onOpenList: () => void;
   busy?: boolean;
@@ -19,7 +20,7 @@ interface Props {
   currentCode: string;
 }
 
-export function TopBar(p: Props) {
+export const TopBar = memo(function TopBar(p: Props) {
   const [menu, setMenu] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -54,7 +55,7 @@ export function TopBar(p: Props) {
         </div>
 
         <div className="flex min-w-0 flex-1 justify-center">
-          <TickerSearch tickers={p.tickers} watchlist={p.watchlist} onSelect={p.onSelect} />
+          <TickerSearch tickers={p.tickers} term={p.term} onSelect={p.onSelect} />
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
@@ -118,7 +119,7 @@ export function TopBar(p: Props) {
                 <a href={p.excelWatchlistHref} onClick={() => setMenu(false)} className="flex items-start gap-3 rounded-lg p-3 hover:bg-slate-50">
                   <FileSpreadsheet className="mt-0.5 size-4 shrink-0 text-emerald-600" />
                   <span>
-                    <span className="block text-sm font-semibold text-slate-800">Excel cả danh mục ({p.watchlist.length} mã)</span>
+                    <span className="block text-sm font-semibold text-slate-800">Excel cả danh mục ({p.watchlistCount} mã)</span>
                     <span className="text-xs text-slate-500">Gõ mã bất kỳ trong file → chart đổi theo mã & chỉ tiêu</span>
                   </span>
                 </a>
@@ -138,4 +139,4 @@ export function TopBar(p: Props) {
       </div>
     </header>
   );
-}
+});

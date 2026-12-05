@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { cx } from '../lib/format.ts';
 
 /** Nhớ các mã chắc chắn không có logo để không gọi lại khi cuộn danh sách */
@@ -11,17 +11,24 @@ interface Props {
   name?: string;
   size?: 'sm' | 'md' | 'lg';
   active?: boolean;
+  /** nếu /api/tickers đã báo sẵn logo=false -> hiển thị badge ngay lập tức, 0 request 404 */
+  hasLogo?: boolean;
 }
 
-export function StockLogo({ code, name, size = 'sm', active = false }: Props) {
+export const StockLogo = memo(function StockLogo({ code, name, size = 'sm', active = false, hasLogo }: Props) {
   const upper = code.toUpperCase();
-  const [stage, setStage] = useState<'static' | 'api' | 'none'>(() =>
-    knownMissing.has(upper) ? 'none' : fetchedViaApi.has(upper) ? 'api' : 'static',
-  );
-  const [prevCode, setPrevCode] = useState(upper);
-  if (upper !== prevCode) {
-    setPrevCode(upper);
-    setStage(knownMissing.has(upper) ? 'none' : fetchedViaApi.has(upper) ? 'api' : 'static');
+  const initialStage = (c: string, hl?: boolean): 'static' | 'api' | 'none' => {
+    if (hl === false || knownMissing.has(c)) return 'none';
+    if (fetchedViaApi.has(c)) return 'api';
+    return 'static';
+  };
+
+  const [stage, setStage] = useState<'static' | 'api' | 'none'>(() => initialStage(upper, hasLogo));
+  const [prevKey, setPrevKey] = useState(`${upper}:${hasLogo}`);
+  const curKey = `${upper}:${hasLogo}`;
+  if (curKey !== prevKey) {
+    setPrevKey(curKey);
+    setStage(initialStage(upper, hasLogo));
   }
 
   if (stage === 'none') {
@@ -62,7 +69,7 @@ export function StockLogo({ code, name, size = 'sm', active = false }: Props) {
           if (stage === 'api') fetchedViaApi.add(upper);
         }}
         onError={() => {
-          if (stage === 'static') {
+          if (stage === 'static' && hasLogo === undefined) {
             setStage('api');
           } else {
             knownMissing.add(upper);
@@ -72,4 +79,4 @@ export function StockLogo({ code, name, size = 'sm', active = false }: Props) {
       />
     </span>
   );
-}
+});

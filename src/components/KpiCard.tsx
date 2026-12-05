@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Area, AreaChart, ResponsiveContainer } from 'recharts';
 import type { MetricDef, TermType } from '@shared/types.ts';
 import { fmtValue } from '../lib/format.ts';
@@ -5,7 +6,17 @@ import type { ChartPoint } from '../lib/series.ts';
 import { GrowthChip } from './MetricChart.tsx';
 import { MetricIcon } from './MetricIcon.tsx';
 
-export function KpiCard({ def, points, term, label }: { def: MetricDef; points: ChartPoint[]; term: TermType; label?: string }) {
+export const KpiCard = memo(function KpiCard({
+  def,
+  points,
+  term,
+  label,
+}: {
+  def: MetricDef;
+  points: ChartPoint[];
+  term: TermType;
+  label?: string;
+}) {
   const valid = points.filter((p) => p.value != null);
   const latest = valid.at(-1);
   const spark = points.slice(-12);
@@ -57,4 +68,4 @@ export function KpiCard({ def, points, term, label }: { def: MetricDef; points: 
       </div>
     </button>
   );
-}
+});

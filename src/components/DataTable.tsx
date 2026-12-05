@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Table2 } from 'lucide-react';
 import type { MetricKey, StockView } from '@shared/types.ts';
 import { METRIC_MAP } from '@shared/metrics.ts';
@@ -9,7 +9,15 @@ import { Segmented } from './Controls.tsx';
 const nf = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
 
 /** Bảng số liệu: mỗi CỘT là 1 kỳ (cũ → mới), kỳ mới được thêm cột bên phải */
-export function DataTable({ view, selected, range }: { view: StockView; selected: MetricKey[]; range: RangeOpt }) {
+export const DataTable = memo(function DataTable({
+  view,
+  selected,
+  range,
+}: {
+  view: StockView;
+  selected: MetricKey[];
+  range: RangeOpt;
+}) {
   const [mode, setMode] = useState<'selected' | 'raw'>('selected');
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -24,32 +32,35 @@ export function DataTable({ view, selected, range }: { view: StockView; selected
     if (el) el.scrollLeft = el.scrollWidth;
   }, [view, range, mode]);
 
-  const rows =
-    mode === 'selected'
-      ? selected
-          .filter((k) => view.series[k])
-          .map((k) => {
-            const def = METRIC_MAP[k];
-            const s = view.series[k]!;
-            return {
-              key: k,
-              name: def.label,
-              sub: s.sourceName !== def.label ? s.sourceName : undefined,
-              unit: def.unit,
-              color: def.color,
-              group: '',
-              cells: s.points.slice(start).map((p) => fmtValue(def, toDisplay(def, p.value))),
-            };
-          })
-      : view.raw.map((r, i) => ({
-          key: `${r.group}-${r.name}-${i}`,
-          name: r.name,
-          sub: undefined,
-          unit: r.unit || 'tr.đ',
-          color: undefined,
-          group: r.group,
-          cells: r.values.slice(start).map((v) => (v == null ? '–' : nf.format(v))),
-        }));
+  const rows = useMemo(
+    () =>
+      mode === 'selected'
+        ? selected
+            .filter((k) => view.series[k])
+            .map((k) => {
+              const def = METRIC_MAP[k];
+              const s = view.series[k]!;
+              return {
+                key: k,
+                name: def.label,
+                sub: s.sourceName !== def.label ? s.sourceName : undefined,
+                unit: def.unit,
+                color: def.color,
+                group: '',
+                cells: s.points.slice(start).map((p) => fmtValue(def, toDisplay(def, p.value))),
+              };
+            })
+        : view.raw.map((r, i) => ({
+            key: `${r.group}-${r.name}-${i}`,
+            name: r.name,
+            sub: undefined,
+            unit: r.unit || 'tr.đ',
+            color: undefined,
+            group: r.group,
+            cells: r.values.slice(start).map((v) => (v == null ? '–' : nf.format(v))),
+          })),
+    [mode, selected, view, start],
+  );
 
   return (
     <div className="card overflow-hidden">
@@ -61,7 +72,7 @@ export function DataTable({ view, selected, range }: { view: StockView; selected
             · mỗi cột là 1 {view.term === 'quarter' ? 'quý' : 'năm'}, kỳ mới nhất ở bên phải
           </span>
         </div>
-        <Segmented
+        <Segmented<'selected' | 'raw'>
           value={mode}
           onChange={setMode}
           options={[
@@ -139,7 +150,7 @@ export function DataTable({ view, selected, range }: { view: StockView; selected
       </div>
     </div>
   );
-}
+});
 
 function FragmentRows({ header, colSpan, children }: { header?: string; colSpan: number; children: React.ReactNode }) {
   return (

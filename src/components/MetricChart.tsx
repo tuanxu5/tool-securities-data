@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { memo, useId, useState } from 'react';
 import {
   Area,
   Bar,
@@ -69,7 +69,7 @@ function ChartTooltip({ active, payload, def, term }: TooltipContentProps<number
   );
 }
 
-export function MetricChart({ def, sourceName, points, term }: Props) {
+export const MetricChart = memo(function MetricChart({ def, sourceName, points, term }: Props) {
   const gid = useId().replace(/:/g, '');
   const [showYoY, setShowYoY] = useState(false);
   const [tall, setTall] = useState(false);
@@ -269,4 +269,4 @@ export function MetricChart({ def, sourceName, points, term }: Props) {
       )}
     </div>
   );
-}
+});

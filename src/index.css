@@ -74,6 +74,7 @@
   @apply rounded-xl border border-slate-200 bg-white;
 }
 @utility btn {
+  touch-action: manipulation;
   @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium whitespace-nowrap transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 disabled:cursor-not-allowed disabled:opacity-50;
 }
 @utility btn-primary {
@@ -83,6 +84,7 @@
   @apply btn border border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50;
 }
 @utility btn-icon {
+  touch-action: manipulation;
   @apply inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50;
 }
 @utility tabular {
@@ -91,6 +93,8 @@
 @utility scrollbar-thin {
   scrollbar-width: thin;
   scrollbar-color: rgb(148 163 184 / 0.45) transparent;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 /* Shimmer mượt trên GPU (chỉ dịch background-position, không gây reflow) */

@@ -1,5 +1,6 @@
 /** REST API cho ứng dụng React + phục vụ bản build (dist/) khi chạy production */
 import express, { type NextFunction, type Request, type Response } from 'express';
+import compression from 'compression';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { MetricKey, Settings, TermType, TickerInfo } from '../shared/types.ts';
@@ -8,7 +9,7 @@ import { DATA_DIR, ROOT, SEED, store, VN30 } from './store.ts';
 import { cancelJob, ensureFresh, getJob, getQuote, startBulkSync, syncStock, client } from './sync.ts';
 import { buildWorkbook } from './excel.ts';
 import { applySchedule, exportExcelToDisk, getQuotes, MAX_TICKER_SHEETS, runWatchlistUpdate, scheduleInfo } from './scheduler.ts';
-import { ensureLogo, LOGOS_DIR } from './logos.ts';
+import { ensureLogo, hasLocalLogo, LOGOS_DIR } from './logos.ts';
 import { HttpError, isValidCode, normalizeCode } from './errors.ts';
 import cron from 'node-cron';
 import { METRIC_MAP } from '../shared/metrics.ts';
@@ -18,6 +19,7 @@ const seed = SEED;
 
 const app = express();
 app.disable('x-powered-by');
+app.use(compression({ threshold: 1024 }));
 app.use(express.json({ limit: '1mb' }));
 
 /**
@@ -40,26 +42,51 @@ const wrap =
 
 const codeOf = (req: Request) => normalizeCode(req.params.code);
 
+/** Cache JSON của /api/tickers theo store.version để 1.521 mã trả về trong < 1ms */
+let tickersCache: { version: number; etag: string; json: string } | undefined;
+
 /** Danh sách mã (gợi ý tìm kiếm): đầy đủ 3 sàn HOSE/HNX/UPCoM/VN30 + trạng thái đồng bộ */
 app.get(
   '/api/tickers',
-  wrap(async (_req, res) => {
-    const map = new Map<string, TickerInfo>();
-    for (const s of seed) map.set(s.code, { code: s.code, name: s.name, groups: [...s.groups], synced: false });
-    for (const c of VN30) {
-      const t = map.get(c) ?? { code: c, groups: [], synced: false };
-      if (!t.groups.includes('VN30')) t.groups.push('VN30');
-      map.set(c, t);
+  wrap(async (req, res) => {
+    const ver = store.getVersion();
+    if (!tickersCache || tickersCache.version !== ver) {
+      const map = new Map<string, TickerInfo>();
+      for (const s of seed) {
+        map.set(s.code, {
+          code: s.code,
+          name: s.name,
+          groups: [...s.groups],
+          synced: false,
+          logo: hasLocalLogo(s.code),
+        });
+      }
+      for (const c of VN30) {
+        const t = map.get(c) ?? { code: c, groups: [], synced: false, logo: hasLocalLogo(c) };
+        if (!t.groups.includes('VN30')) t.groups.push('VN30');
+        map.set(c, t);
+      }
+      for (const [c, sum] of store.getSummaries()) {
+        const t = map.get(c) ?? { code: c, groups: [], synced: false, logo: hasLocalLogo(c) };
+        t.synced = true;
+        if (sum.name) t.name = sum.name;
+        t.lastSyncAt = sum.lastSyncAt;
+        t.latestPeriod = sum.latestPeriod;
+        t.logo = hasLocalLogo(c);
+        map.set(c, t);
+      }
+      const list = [...map.values()].sort((a, b) => a.code.localeCompare(b.code));
+      const json = JSON.stringify(list);
+      tickersCache = { version: ver, etag: `W/"tickers-${ver}-${json.length}"`, json };
     }
-    for (const [c, sum] of store.getSummaries()) {
-      const t = map.get(c) ?? { code: c, groups: [], synced: false };
-      t.synced = true;
-      if (sum.name) t.name = sum.name;
-      t.lastSyncAt = sum.lastSyncAt;
-      t.latestPeriod = sum.latestPeriod;
-      map.set(c, t);
+    res.setHeader('ETag', tickersCache.etag);
+    res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+    if (req.headers['if-none-match'] === tickersCache.etag) {
+      res.status(304).end();
+      return;
     }
-    res.json([...map.values()].sort((a, b) => a.code.localeCompare(b.code)));
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.send(tickersCache.json);
   }),
 );
 
@@ -200,12 +227,16 @@ app.post(
   wrap(async (_req, res) => res.json(await exportExcelToDisk())),
 );
 
-/** Phục vụ thư mục logo (kể cả logo mới tải runtime sau khi build) + bản build dist/ */
-app.use('/assets/logos', express.static(LOGOS_DIR, { maxAge: '7d' }));
+/** Phục vụ thư mục logo (cache dài hạn 30 ngày) + bản build dist/ (assets băm tên cache 1 năm immutable) */
+app.use('/assets/logos', express.static(LOGOS_DIR, { maxAge: '30d', immutable: true }));
 const dist = path.join(ROOT, 'dist');
 if (fs.existsSync(dist)) {
-  app.use(express.static(dist));
-  app.get(/^\/(?!api\/).*/, (_req, res) => res.sendFile(path.join(dist, 'index.html')));
+  app.use('/assets', express.static(path.join(dist, 'assets'), { maxAge: '365d', immutable: true }));
+  app.use(express.static(dist, { maxAge: 0 }));
+  app.get(/^\/(?!api\/).*/, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(path.join(dist, 'index.html'));
+  });
 }
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars

@@ -203,6 +203,20 @@ export function useQuote(code: string) {
   return { quote: current, loading, refresh };
 }
 
+const prefetchInflight = new Set<string>();
+
+/** Nạp trước dữ liệu đã lưu trên đĩa vào RAM khi rê chuột / chạm nhẹ để bấm mở 0ms */
+export function prefetchStock(code: string, term: TermType) {
+  const key = `stock:${code.toUpperCase()}:${term}`;
+  if (cache.has(key) || prefetchInflight.has(key)) return;
+  prefetchInflight.add(key);
+  api
+    .stock(code, term, 'cache')
+    .then((d) => cache.set(key, d))
+    .catch(() => undefined)
+    .finally(() => prefetchInflight.delete(key));
+}
+
 export function invalidateStock(code: string) {
   for (const k of [...cache.keys()]) if (k.startsWith(`stock:${code}:`)) cache.delete(k);
 }

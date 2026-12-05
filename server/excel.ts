@@ -376,6 +376,10 @@ export async function buildWorkbook(records: StockRecord[], opts: ExcelOptions =
   const defaults = blocks.map((b) => computeBlock(qTable, defaultCode, b.metric, Number(DEFAULT_N), false));
   calc.getColumn(1).width = 14;
   const definedNames: { name: string; ref: string }[] = [];
+  const qMaxRow = Math.max(2, qTable.rows.length + 1);
+  const yMaxRow = Math.max(2, yTable.rows.length + 1);
+  const qMaxCol = colLetter(FIRST_DATA_COL + Math.max(1, qTable.labels.length) - 1);
+  const yMaxCol = colLetter(FIRST_DATA_COL + Math.max(1, yTable.labels.length) - 1);
   blocks.forEach((b, i) => {
     const R = 1 + i * 4;
     const st = defaults[i];
@@ -389,11 +393,11 @@ export async function buildWorkbook(records: StockRecord[], opts: ExcelOptions =
     set(4, 'Dashboard!$C$7="Năm"', false);
     set(
       5,
-      `IF(D${R},IFERROR(MATCH(C${R}&"|"&B${R},Data_Nam!$A:$A,0),0),IFERROR(MATCH(C${R}&"|"&B${R},Data_Quy!$A:$A,0),0))`,
+      `IF(D${R},IFERROR(MATCH(C${R}&"|"&B${R},Data_Nam!$A$1:$A$${yMaxRow},0),0),IFERROR(MATCH(C${R}&"|"&B${R},Data_Quy!$A$1:$A$${qMaxRow},0),0))`,
       st.row ? qTable.rows.indexOf(st.row) + 2 : 0,
     );
-    set(6, `IF(E${R}=0,0,IF(D${R},INDEX(Data_Nam!$E:$E,E${R}),INDEX(Data_Quy!$E:$E,E${R})))`, st.row?.first ?? 0);
-    set(7, `IF(E${R}=0,0,IF(D${R},INDEX(Data_Nam!$F:$F,E${R}),INDEX(Data_Quy!$F:$F,E${R})))`, st.row?.last ?? 0);
+    set(6, `IF(E${R}=0,0,IF(D${R},INDEX(Data_Nam!$E$1:$E$${yMaxRow},E${R}),INDEX(Data_Quy!$E$1:$E$${qMaxRow},E${R})))`, st.row?.first ?? 0);
+    set(7, `IF(E${R}=0,0,IF(D${R},INDEX(Data_Nam!$F$1:$F$${yMaxRow},E${R}),INDEX(Data_Quy!$F$1:$F$${qMaxRow},E${R})))`, st.row?.last ?? 0);
     set(8, 'IF(Dashboard!$C$8="Tất cả",1000,IFERROR(VALUE(Dashboard!$C$8),20))', Number(DEFAULT_N));
     set(9, `IF(E${R}=0,0,MIN(H${R},G${R}-F${R}+1,${MAXK}))`, st.count);
     set(10, `G${R}-I${R}+1`, st.row ? st.start : 1);
@@ -401,11 +405,11 @@ export async function buildWorkbook(records: StockRecord[], opts: ExcelOptions =
       const col = SERIES_COL + k - 1;
       const idx = `${FIRST_DATA_COL - 1}+$J$${R}+${k - 1}`;
       calc.getRow(R + 1).getCell(col).value = {
-        formula: `IF(${k}>$I$${R},"",IF($D$${R},INDEX(Data_Nam!$1:$1,${idx}),INDEX(Data_Quy!$1:$1,${idx})))`,
+        formula: `IF(${k}>$I$${R},"",IF($D$${R},INDEX(Data_Nam!$A$1:$${yMaxCol}$1,${idx}),INDEX(Data_Quy!$A$1:$${qMaxCol}$1,${idx})))`,
         result: st.labels[k - 1] ?? '',
       } as ExcelJS.CellFormulaValue;
-      const vq = `INDEX(Data_Quy!$A:$XFD,$E$${R},${idx})`;
-      const vy = `INDEX(Data_Nam!$A:$XFD,$E$${R},${idx})`;
+      const vq = `INDEX(Data_Quy!$A$1:$${qMaxCol}$${qMaxRow},$E$${R},${idx})`;
+      const vy = `INDEX(Data_Nam!$A$1:$${yMaxCol}$${yMaxRow},$E$${R},${idx})`;
       const v = st.values[k - 1];
       calc.getRow(R + 2).getCell(col).value = {
         formula: `IF(${k}>$I$${R},NA(),IF($D$${R},IF(ISNUMBER(${vy}),${vy},NA()),IF(ISNUMBER(${vq}),${vq},NA())))`,
@@ -414,7 +418,7 @@ export async function buildWorkbook(records: StockRecord[], opts: ExcelOptions =
     }
     // tiêu đề biểu đồ
     calc.getRow(R + 3).getCell(2).value = {
-      formula: `IF(E${R}=0,C${R}&": chưa có dữ liệu "&B${R}&" – thêm mã trong ứng dụng rồi xuất lại",C${R}&" · "&IF(D${R},INDEX(Data_Nam!$C:$C,E${R}),INDEX(Data_Quy!$C:$C,E${R}))&" ("&IF(D${R},INDEX(Data_Nam!$D:$D,E${R}),INDEX(Data_Quy!$D:$D,E${R}))&") · "&IF(D${R},"theo năm","theo quý"))`,
+      formula: `IF(E${R}=0,C${R}&": chưa có dữ liệu "&B${R}&" – thêm mã trong ứng dụng rồi xuất lại",C${R}&" · "&IF(D${R},INDEX(Data_Nam!$C$1:$C$${yMaxRow},E${R}),INDEX(Data_Quy!$C$1:$C$${qMaxRow},E${R}))&" ("&IF(D${R},INDEX(Data_Nam!$D$1:$D$${yMaxRow},E${R}),INDEX(Data_Quy!$D$1:$D$${qMaxRow},E${R}))&") · "&IF(D${R},"theo năm","theo quý"))`,
       result: st.title,
     } as ExcelJS.CellFormulaValue;
     const first = colLetter(SERIES_COL);

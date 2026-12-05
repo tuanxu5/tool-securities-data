@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { ListFilter, X } from 'lucide-react';
-import type { TickerInfo } from '@shared/types.ts';
+import type { TermType, TickerInfo } from '@shared/types.ts';
 import { cx } from '../lib/format.ts';
+import { prefetchStock } from '../hooks/useApi.ts';
 import { StockLogo } from './StockLogo.tsx';
 import { WatchlistSkeleton } from './Skeleton.tsx';
 
@@ -16,13 +17,15 @@ interface Props {
   tickers: TickerInfo[];
   loading?: boolean;
   current: string;
+  term?: TermType;
   onSelect: (code: string) => void;
   drawer?: boolean;
   onClose?: () => void;
 }
 
-export function Watchlist({ tickers, loading, current, onSelect, drawer, onClose }: Props) {
+export const Watchlist = memo(function Watchlist({ tickers, loading, current, term = 'quarter', onSelect, drawer, onClose }: Props) {
   const [filter, setFilter] = useState('');
+  const deferredFilter = useDeferredValue(filter);
   const [tab, setTab] = useState<Tab>('all');
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
@@ -45,12 +48,12 @@ export function Watchlist({ tickers, loading, current, onSelect, drawer, onClose
   }, [tickers, tab]);
 
   const list = useMemo(() => {
-    const f = filter.trim();
+    const f = deferredFilter.trim();
     if (!f) return base;
     const uf = f.toUpperCase();
     const nf = stripDiacritics(f);
     return base.filter((c) => c.includes(uf) || (searchKey.get(c)?.includes(nf) ?? false));
-  }, [base, filter, searchKey]);
+  }, [base, deferredFilter, searchKey]);
 
   const synced = useMemo(() => base.filter((c) => info.get(c)?.synced).length, [base, info]);
 
@@ -193,12 +196,14 @@ export function Watchlist({ tickers, loading, current, onSelect, drawer, onClose
                     'group absolute right-0 left-0 flex cursor-pointer items-center gap-2.5 rounded-lg px-2 transition-colors',
                     active ? 'bg-brand-50 ring-1 ring-brand-200 ring-inset' : 'hover:bg-slate-50',
                   )}
+                  onMouseEnter={() => t?.synced && prefetchStock(c, term)}
+                  onTouchStart={() => t?.synced && prefetchStock(c, term)}
                   onClick={() => {
                     onSelect(c);
                     onClose?.();
                   }}
                 >
-                  <StockLogo code={c} name={t?.name} size="sm" active={active} />
+                  <StockLogo code={c} name={t?.name} size="sm" active={active} hasLogo={t?.logo} />
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center justify-between gap-1.5">
                       <span className="flex items-center gap-1.5">
@@ -225,4 +230,4 @@ export function Watchlist({ tickers, loading, current, onSelect, drawer, onClose
       </div>
     </aside>
   );
-}
+});
