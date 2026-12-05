@@ -1,5 +1,5 @@
 import { memo, useEffect } from 'react';
-import { Building, CalendarClock, CheckCircle2, Download, Loader2, RefreshCw, Sparkles, Star } from 'lucide-react';
+import { Building, CalendarClock, CheckCircle2, Download, Loader2, RefreshCw, Sparkles } from 'lucide-react';
 import type { Quote, StockView } from '@shared/types.ts';
 import { isTradingHours, periodLabel } from '@shared/metrics.ts';
 import { cx } from '../lib/format.ts';
@@ -19,8 +19,6 @@ interface Props {
   freshAt?: number;
   quoteRefreshKey?: number;
   syncing: boolean;
-  starred: boolean;
-  onStar: () => void;
   onRefresh: () => void;
   excelHref: string;
 }
@@ -139,14 +137,6 @@ export const StockHeader = memo(function StockHeader(p: Props) {
         <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between xl:justify-end">
           {quote ? <QuotePanel q={quote} /> : quoteLoading ? <QuoteSkeleton /> : null}
           <div className="flex items-center gap-2">
-            <button
-              className={cx('btn-icon', p.starred && 'border-amber-200 bg-amber-50')}
-              onClick={p.onStar}
-              title="Theo dõi (tự động cập nhật)"
-              aria-label="Theo dõi mã này"
-            >
-              <Star className={cx('size-4', p.starred ? 'fill-amber-400 text-amber-400' : '')} />
-            </button>
             <button
               className="btn-icon"
               onClick={p.onRefresh}

@@ -212,11 +212,15 @@ await step('Quỹ FUCVREIT: trang không lỗi, có chart Doanh thu/LN', async (
   assert(await page.$('#chart-profit'), 'không có chart lợi nhuận');
 });
 
-await step('Cài đặt: lưu cron sai → toast lỗi, Esc đóng drawer', async () => {
+await step('Cài đặt: không còn mục theo dõi, lưu cron sai → toast lỗi, Esc đóng drawer', async () => {
   await page.evaluate(() => (location.hash = '#ACB'));
   await page.reload({ waitUntil: 'networkidle0' });
+  const hasStarBtn = await page.$('button[aria-label="Theo dõi mã này"]');
+  assert(!hasStarBtn, 'vẫn còn nút ngôi sao Theo dõi');
   await page.click('button[title="Cài đặt"]');
   await page.waitForFunction(() => document.body.innerText.includes('Cài đặt & tự động cập nhật'));
+  const hasWatchTextarea = await page.evaluate(() => document.body.innerText.includes('Danh mục theo dõi'));
+  assert(!hasWatchTextarea, 'vẫn còn mục Danh mục theo dõi trong Cài đặt');
   const input = await page.$('input[placeholder^="cron"]');
   await input.click({ clickCount: 3 });
   await input.type('abc');

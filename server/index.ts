@@ -4,18 +4,16 @@ import compression from 'compression';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { MetricKey, Settings, TermType, TickerInfo } from '../shared/types.ts';
-import { buildView, periodLabel } from '../shared/metrics.ts';
+import { buildView, METRIC_MAP, periodLabel } from '../shared/metrics.ts';
 import { DATA_DIR, ROOT, SEED, store, VN30 } from './store.ts';
-import { cancelJob, ensureFresh, getJob, getQuote, startBulkSync, syncStock, client } from './sync.ts';
+import { cancelJob, client, ensureFresh, getJob, getQuote, syncStock } from './sync.ts';
 import { buildWorkbook } from './excel.ts';
-import { applySchedule, exportExcelToDisk, getQuotes, MAX_TICKER_SHEETS, runWatchlistUpdate, scheduleInfo } from './scheduler.ts';
+import { applySchedule, exportExcelToDisk, getQuotes, MAX_TICKER_SHEETS, runFullSync, scheduleInfo } from './scheduler.ts';
 import { ensureLogo, hasLocalLogo, LOGOS_DIR } from './logos.ts';
 import { HttpError, isValidCode, normalizeCode } from './errors.ts';
 import cron from 'node-cron';
-import { METRIC_MAP } from '../shared/metrics.ts';
 
 const PORT = Number(process.env.PORT ?? 8787);
-const seed = SEED;
 
 const app = express();
 app.disable('x-powered-by');
@@ -52,7 +50,7 @@ app.get(
     const ver = store.getVersion();
     if (!tickersCache || tickersCache.version !== ver) {
       const map = new Map<string, TickerInfo>();
-      for (const s of seed) {
+      for (const s of SEED) {
         map.set(s.code, {
           code: s.code,
           name: s.name,
@@ -143,7 +141,7 @@ app.post(
   }),
 );
 
-/** Cài đặt + danh mục theo dõi */
+/** Cài đặt & lịch tự động */
 app.get(
   '/api/settings',
   wrap(async (_req, res) => res.json({ ...(await store.getSettings()), schedule: scheduleInfo() })),
@@ -158,17 +156,10 @@ app.put(
   }),
 );
 
-/** Cập nhật cả danh mục (chạy nền) */
+/** Cập nhật toàn bộ mã (chạy nền) */
 app.post(
-  '/api/sync/watchlist',
-  wrap(async (_req, res) => res.json(await runWatchlistUpdate('manual'))),
-);
-app.post(
-  '/api/sync/codes',
-  wrap(async (req, res) => {
-    const codes: string[] = (req.body?.codes ?? []).map((c: string) => String(c).toUpperCase().trim()).filter(Boolean);
-    res.json(startBulkSync(codes, 'all'));
-  }),
+  '/api/sync/all',
+  wrap(async (_req, res) => res.json(await runFullSync('manual'))),
 );
 app.get('/api/sync/status', (req, res) => {
   res.json(getJob(req.query.id ? String(req.query.id) : undefined) ?? null);
@@ -187,15 +178,12 @@ app.get(
   '/api/export/excel',
   wrap(async (req, res) => {
     const settings = await store.getSettings();
-    const codes = [
-      ...new Set(
-        (req.query.codes ? String(req.query.codes).split(',') : settings.watchlist)
-          .map((c) => c.toUpperCase().trim())
-          .filter(isValidCode),
-      ),
-    ].slice(0, 2500);
-    // Ít mã (≤5): lấy số liệu + giá mới nhất ngay. Danh mục lớn: dùng dữ liệu đã lưu (lịch tự động giữ mới)
-    // và giá trong cache để file tải về ngay, không phải chờ hàng trăm request tới Vietstock.
+    const focus = isValidCode(req.query.focus) ? String(req.query.focus).toUpperCase() : undefined;
+    const rawCodes = req.query.codes
+      ? String(req.query.codes).split(',')
+      : [...(focus ? [focus] : []), ...(await store.listStockCodes())];
+    const codes = [...new Set(rawCodes.map((c) => c.toUpperCase().trim()).filter(isValidCode))].slice(0, 2500);
+    // Ít mã (≤5): lấy số liệu + giá mới nhất ngay. Nhiều mã: dùng dữ liệu đã lưu trên đĩa & giá trong cache để tải tức thì.
     const small = codes.length <= 5;
     if (small) for (const c of codes) await ensureFresh(c).catch(() => undefined);
     const recs = (await Promise.all(codes.map((c) => store.getStock(c)))).filter((r) => !!r);
@@ -209,12 +197,12 @@ app.get(
     const metric: MetricKey = String(req.query.metric ?? '') in METRIC_MAP ? (req.query.metric as MetricKey) : 'eps';
     const buf = await buildWorkbook(recs, {
       perTickerSheets: perTicker,
-      defaultCode: isValidCode(req.query.focus) ? String(req.query.focus).toUpperCase() : recs[0].code,
+      defaultCode: focus ?? recs[0].code,
       defaultMetric: metric,
       quotes,
     });
     const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const name = `BCTC_${recs.length === 1 ? recs[0].code : 'DanhMuc'}_${stamp}.xlsx`;
+    const name = `BCTC_${recs.length === 1 ? recs[0].code : `TatCa_${recs.length}Ma`}_${stamp}.xlsx`;
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
     res.send(buf);
@@ -261,10 +249,6 @@ function validateSettings(body: Record<string, unknown>): Partial<Settings> {
   if ('requestDelayMs' in body) {
     const n = Number(body.requestDelayMs);
     patch.requestDelayMs = Number.isFinite(n) ? Math.min(5000, Math.max(150, Math.round(n))) : 350;
-  }
-  if ('watchlist' in body) {
-    if (!Array.isArray(body.watchlist)) throw new HttpError(400, 'Danh mục phải là mảng mã');
-    patch.watchlist = [...new Set(body.watchlist.map((c) => String(c).toUpperCase().trim()).filter(isValidCode))].slice(0, 2500);
   }
   if ('excelPath' in body) {
     const p = path.resolve(String(body.excelPath ?? ''));

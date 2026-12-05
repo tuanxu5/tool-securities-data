@@ -48,13 +48,15 @@ export function fmtDateTime(iso?: string): string {
   return d.toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 
-export function timeAgo(iso?: string): string {
-  if (!iso) return 'chưa đồng bộ';
-  const s = (Date.now() - Date.parse(iso)) / 1000;
-  if (s < 60) return 'vừa xong';
-  if (s < 3600) return `${Math.floor(s / 60)} phút trước`;
-  if (s < 86400) return `${Math.floor(s / 3600)} giờ trước`;
-  return `${Math.floor(s / 86400)} ngày trước`;
+/** Chuẩn hoá chuỗi bỏ dấu tiếng Việt, viết hoa để tìm kiếm / lọc nhanh */
+export const stripDiacritics = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toUpperCase();
+
+/** Bố cục lưới thẻ KPI theo số lượng chỉ tiêu đang chọn */
+export function kpiGridCols(count: number): string {
+  if (count === 1) return 'grid-cols-1';
+  if (count === 2) return 'grid-cols-1 sm:grid-cols-2';
+  if (count === 3) return 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3';
+  return 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-4';
 }
 
 export const cx = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(' ');

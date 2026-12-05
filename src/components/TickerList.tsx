@@ -1,17 +1,23 @@
 import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { ListFilter, X } from 'lucide-react';
 import type { TermType, TickerInfo } from '@shared/types.ts';
-import { cx } from '../lib/format.ts';
+import { cx, stripDiacritics } from '../lib/format.ts';
 import { prefetchStock } from '../hooks/useApi.ts';
 import { StockLogo } from './StockLogo.tsx';
-import { WatchlistSkeleton } from './Skeleton.tsx';
+import { TickerListSkeleton } from './Skeleton.tsx';
 
 type Tab = 'all' | 'VN30' | 'HOSE' | 'HNX' | 'UPCoM';
 
 const ROW_H = 48;
 const OVERSCAN = 8;
 
-const stripDiacritics = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toUpperCase();
+const TABS: readonly { id: Tab; label: string }[] = [
+  { id: 'all', label: 'Tất cả' },
+  { id: 'VN30', label: 'VN30' },
+  { id: 'HOSE', label: 'HOSE' },
+  { id: 'HNX', label: 'HNX' },
+  { id: 'UPCoM', label: 'UPCoM' },
+];
 
 interface Props {
   tickers: TickerInfo[];
@@ -23,7 +29,15 @@ interface Props {
   onClose?: () => void;
 }
 
-export const Watchlist = memo(function Watchlist({ tickers, loading, current, term = 'quarter', onSelect, drawer, onClose }: Props) {
+export const TickerList = memo(function TickerList({
+  tickers,
+  loading,
+  current,
+  term = 'quarter',
+  onSelect,
+  drawer,
+  onClose,
+}: Props) {
   const [filter, setFilter] = useState('');
   const deferredFilter = useDeferredValue(filter);
   const [tab, setTab] = useState<Tab>('all');
@@ -57,7 +71,6 @@ export const Watchlist = memo(function Watchlist({ tickers, loading, current, te
 
   const synced = useMemo(() => base.filter((c) => info.get(c)?.synced).length, [base, info]);
 
-  // Đo chiều cao khung cuộn
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -68,7 +81,7 @@ export const Watchlist = memo(function Watchlist({ tickers, loading, current, te
     return () => ro.disconnect();
   }, []);
 
-  // Cuộn tới mã đang chọn khi đổi mã từ ô tìm kiếm ⌘K
+  // Tự cuộn tới mã đang chọn khi đổi mã từ ô tìm kiếm ⌘K
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -86,26 +99,13 @@ export const Watchlist = memo(function Watchlist({ tickers, loading, current, te
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   };
 
-  const tabs: { id: Tab; label: string }[] = [
-    { id: 'all', label: 'Tất cả' },
-    { id: 'VN30', label: 'VN30' },
-    { id: 'HOSE', label: 'HOSE' },
-    { id: 'HNX', label: 'HNX' },
-    { id: 'UPCoM', label: 'UPCoM' },
-  ];
-
   const totalH = list.length * ROW_H;
   const startIdx = Math.max(0, Math.floor(scrollTop / ROW_H) - OVERSCAN);
   const endIdx = Math.min(list.length, Math.ceil((scrollTop + viewH) / ROW_H) + OVERSCAN);
   const visible = list.slice(startIdx, endIdx);
 
   return (
-    <aside
-      className={cx(
-        'flex flex-col overflow-hidden bg-white',
-        drawer ? 'h-full w-full' : 'card h-[calc(100vh-5.5rem)]',
-      )}
-    >
+    <aside className={cx('flex flex-col overflow-hidden bg-white', drawer ? 'h-full w-full' : 'card h-[calc(100vh-5.5rem)]')}>
       <div className="space-y-2.5 border-b border-slate-200 p-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-baseline gap-1.5">
@@ -130,7 +130,7 @@ export const Watchlist = memo(function Watchlist({ tickers, loading, current, te
         </div>
 
         <div className="grid grid-cols-5 gap-0.5 rounded-lg border border-slate-200/80 bg-slate-100 p-0.5">
-          {tabs.map((t) => (
+          {TABS.map((t) => (
             <button
               key={t.id}
               onClick={() => {
@@ -179,7 +179,7 @@ export const Watchlist = memo(function Watchlist({ tickers, loading, current, te
         className="scrollbar-thin flex-1 overflow-y-auto px-1.5"
       >
         {loading && tickers.length === 0 ? (
-          <WatchlistSkeleton />
+          <TickerListSkeleton />
         ) : list.length === 0 ? (
           <p className="p-4 text-center text-xs text-slate-400">Không có mã phù hợp.</p>
         ) : (
@@ -188,6 +188,7 @@ export const Watchlist = memo(function Watchlist({ tickers, loading, current, te
               const idx = startIdx + i;
               const t = info.get(c);
               const active = c === current;
+              const exchange = tab === 'all' ? t?.groups.find((g) => g !== 'VN30') : undefined;
               return (
                 <div
                   key={c}
@@ -210,9 +211,9 @@ export const Watchlist = memo(function Watchlist({ tickers, loading, current, te
                         <span className={cx('text-xs font-bold tracking-wide', active ? 'text-brand-700' : 'text-slate-800')}>
                           {c}
                         </span>
-                        {tab === 'all' && t?.groups.find((g) => g !== 'VN30') && (
+                        {exchange && (
                           <span className="rounded bg-slate-100 px-1 py-px text-[9px] font-medium text-slate-400">
-                            {t.groups.find((g) => g !== 'VN30')}
+                            {exchange}
                           </span>
                         )}
                       </span>

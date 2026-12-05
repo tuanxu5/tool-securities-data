@@ -3,11 +3,11 @@ import { AlertTriangle, RefreshCw } from 'lucide-react';
 import type { MetricKey, TermType } from '@shared/types.ts';
 import { METRIC_MAP, METRICS, periodLabel } from '@shared/metrics.ts';
 import { api } from './lib/api.ts';
-import { cx } from './lib/format.ts';
+import { cx, kpiGridCols } from './lib/format.ts';
 import { preparePoints, type ChartPoint, type RangeOpt } from './lib/series.ts';
 import { invalidateStock, useLiveStock, useQuery, useSyncJob } from './hooks/useApi.ts';
 import { TopBar } from './components/TopBar.tsx';
-import { Watchlist } from './components/Watchlist.tsx';
+import { TickerList } from './components/TickerList.tsx';
 import { StockHeader } from './components/StockHeader.tsx';
 import { Controls } from './components/Controls.tsx';
 import { KpiCard } from './components/KpiCard.tsx';
@@ -21,7 +21,6 @@ const SettingsDrawer = lazy(() =>
 );
 
 const EMPTY_TICKERS: never[] = [];
-const EMPTY_WATCHLIST: string[] = [];
 
 interface Prefs {
   code: string;
@@ -69,8 +68,7 @@ export default function App() {
   );
 
   const tickers = tickersQ.data ?? EMPTY_TICKERS;
-  const watchlist = settingsQ.data?.watchlist ?? EMPTY_WATCHLIST;
-  const watchSet = useMemo(() => new Set(watchlist), [watchlist]);
+  const syncedCount = useMemo(() => tickers.filter((t) => t.synced).length, [tickers]);
   const currentTickerInfo = useMemo(() => tickers.find((t) => t.code === code), [tickers, code]);
 
   // Khoá cuộn nền trên mobile/tablet khi mở ngăn trượt + đóng bằng Esc
@@ -92,7 +90,7 @@ export default function App() {
     const added = job.added.reduce((s, a) => s + a.periods.length, 0);
     toast(
       added ? 'success' : 'info',
-      added ? `Đã thêm ${added} kỳ mới` : 'Danh mục đã là dữ liệu mới nhất',
+      added ? `Đã thêm ${added} kỳ mới` : 'Dữ liệu các mã đã là mới nhất',
       added ? job.added.map((a) => `${a.code}: ${a.periods.join(', ')}`).join(' · ') : `Đã kiểm tra ${job.done} mã`,
     );
     if (job.errors.length) toast('error', `${job.errors.length} mã lỗi`, job.errors.map((e) => `${e.code}: ${e.message}`).join(' · '));
@@ -137,21 +135,6 @@ export default function App() {
   const handleTerm = useCallback((t: TermType) => setPrefs({ term: t }), [setPrefs]);
   const handleRange = useCallback((r: RangeOpt) => setPrefs({ range: r }), [setPrefs]);
 
-  const saveWatchlist = async (list: string[]) => {
-    try {
-      const s = await api.saveSettings({ watchlist: list });
-      settingsQ.mutate(s);
-    } catch (e) {
-      toast('error', 'Không lưu được danh mục', (e as Error).message);
-    }
-  };
-
-  const starred = watchSet.has(code);
-  const toggleStar = async () => {
-    await saveWatchlist(starred ? watchlist.filter((c) => c !== code) : [...watchlist, code]);
-    toast('success', starred ? `Đã bỏ theo dõi ${code}` : `Đã thêm ${code} vào danh mục`, starred ? undefined : 'Mã này sẽ được tự động cập nhật theo lịch');
-  };
-
   const refreshOne = async () => {
     setSyncingOne(true);
     try {
@@ -177,11 +160,7 @@ export default function App() {
   const selectedDefs = useMemo(() => metrics.map((k) => METRIC_MAP[k]), [metrics]);
   const firstMetric = metrics[0] ?? 'eps';
   const excelOne = api.excelUrl({ codes: [code], focus: code, metric: firstMetric });
-  // Với danh mục lớn, không gắn 1.521 mã lên query string (để server lấy trực tiếp từ settings.watchlist)
-  const excelAll = useMemo(
-    () => (starred ? api.excelUrl({ focus: code, metric: firstMetric }) : api.excelUrl({ codes: [code, ...watchlist], focus: code, metric: firstMetric })),
-    [starred, code, firstMetric, watchlist],
-  );
+  const excelAll = api.excelUrl({ focus: code, metric: firstMetric });
 
   // Tính chuỗi điểm 1 lần duy nhất mỗi khi view/term/range/metrics đổi (giữ nguyên tham chiếu khi giá nhảy hoặc job chạy)
   const preparedMap = useMemo(() => {
@@ -193,20 +172,11 @@ export default function App() {
     return out;
   }, [view, selectedDefs, effectiveTerm, range]);
 
-  const kpiGridCols =
-    selectedDefs.length === 1
-      ? 'grid-cols-1'
-      : selectedDefs.length === 2
-        ? 'grid-cols-1 sm:grid-cols-2'
-        : selectedDefs.length === 3
-          ? 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3'
-          : 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-4';
-
   return (
     <div className="min-h-screen">
       <TopBar
         tickers={tickers}
-        watchlistCount={watchlist.length}
+        syncedCount={syncedCount}
         term={term}
         onSelect={select}
         onOpenList={() => setListOpen(true)}
@@ -218,13 +188,13 @@ export default function App() {
         onSettings={() => setSettingsOpen(true)}
         currentCode={code}
         excelCurrentHref={excelOne}
-        excelWatchlistHref={excelAll}
+        excelAllHref={excelAll}
       />
 
       <div className="mx-auto grid max-w-[1600px] grid-cols-1 gap-4 px-3 py-4 sm:gap-5 sm:px-4 sm:py-5 lg:grid-cols-[260px_minmax(0,1fr)] lg:px-6">
         <div className="hidden lg:block">
           <div className="sticky top-[4.75rem]">
-            <Watchlist
+            <TickerList
               tickers={tickers}
               loading={tickersQ.loading}
               current={code}
@@ -244,8 +214,6 @@ export default function App() {
             freshAt={stockQ.freshAt}
             quoteRefreshKey={quoteRefreshKey}
             syncing={syncingOne}
-            starred={starred}
-            onStar={toggleStar}
             onRefresh={refreshOne}
             excelHref={excelOne}
           />
@@ -284,7 +252,7 @@ export default function App() {
                 stockQ.switchingTerm && 'pointer-events-none opacity-60',
               )}
             >
-              <div className={cx('grid gap-4', kpiGridCols)}>
+              <div className={cx('grid gap-4', kpiGridCols(selectedDefs.length))}>
                 {selectedDefs.map((d) => (
                   <KpiCard
                     key={d.key}
@@ -320,7 +288,7 @@ export default function App() {
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div className="absolute inset-0 animate-fade-in bg-slate-900/25" onClick={() => setListOpen(false)} />
           <div className="relative h-full w-[min(86vw,320px)] border-r border-slate-200 bg-white">
-            <Watchlist
+            <TickerList
               tickers={tickers}
               loading={tickersQ.loading}
               current={code}

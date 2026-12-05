@@ -1,11 +1,11 @@
 /**
  * Cập nhật dữ liệu không cần mở giao diện (có thể đặt trong crontab / Task Scheduler):
- *   npm run update                 -> đồng bộ danh mục theo dõi + ghi file Excel
+ *   npm run update                 -> đồng bộ toàn bộ mã 3 sàn + ghi file Excel
  *   npm run update -- ACB FPT HPG  -> đồng bộ các mã chỉ định + ghi file Excel cho các mã đó
  *   npm run update -- --full ACB   -> tải lại toàn bộ lịch sử
  */
 import { periodLabel } from '../shared/metrics.ts';
-import { store } from '../server/store.ts';
+import { ALL_SEED_CODES, store } from '../server/store.ts';
 import { client, syncStock } from '../server/sync.ts';
 import { exportExcelToDisk } from '../server/scheduler.ts';
 
@@ -15,7 +15,7 @@ const full = args.includes('--full');
 const settings = await store.getSettings();
 client.delayMs = settings.requestDelayMs;
 const codes = args.filter((a) => !a.startsWith('--')).map((c) => c.toUpperCase());
-const list = codes.length ? codes : settings.watchlist;
+const list = codes.length ? codes : ALL_SEED_CODES;
 
 const added: { code: string; periods: string[] }[] = [];
 let i = 0;
@@ -30,7 +30,7 @@ for (const code of list) {
     console.log(`[${i}/${list.length}] ${code.padEnd(5)} ✗ ${(e as Error).message}`);
   }
 }
-const out = await exportExcelToDisk(list);
+const out = await exportExcelToDisk(codes.length ? codes : undefined);
 const msg = added.length
   ? `Thêm kỳ mới: ${added.map((a) => `${a.code} (${a.periods.join(', ')})`).join('; ')}`
   : `Đã kiểm tra ${list.length} mã – chưa có quý mới`;

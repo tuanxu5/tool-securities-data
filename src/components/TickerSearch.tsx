@@ -1,13 +1,12 @@
 import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { CornerDownLeft, Search } from 'lucide-react';
 import type { TermType, TickerInfo } from '@shared/types.ts';
-import { cx } from '../lib/format.ts';
+import { cx, stripDiacritics } from '../lib/format.ts';
 import { prefetchStock } from '../hooks/useApi.ts';
 import { StockLogo } from './StockLogo.tsx';
 
 interface Props {
   tickers: TickerInfo[];
-  watchlist?: string[];
   term?: TermType;
   onSelect: (code: string) => void;
 }
@@ -45,14 +44,14 @@ export const TickerSearch = memo(function TickerSearch({ tickers, term = 'quarte
     () =>
       tickers.map((t) => ({
         t,
-        normName: t.name ? t.name.normalize('NFD').replace(/\p{Diacritic}/gu, '').toUpperCase() : '',
+        normName: t.name ? stripDiacritics(t.name) : '',
       })),
     [tickers],
   );
 
   const query = deferredQ.trim().toUpperCase();
   const results = useMemo(() => {
-    const nq = query.normalize('NFD').replace(/\p{Diacritic}/gu, '').toUpperCase();
+    const nq = stripDiacritics(query);
     const list = indexed
       .filter(({ t, normName }) => !nq || t.code.startsWith(nq) || normName.includes(nq))
       .map(({ t }) => t)

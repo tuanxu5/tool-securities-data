@@ -36,7 +36,7 @@ export const api = {
   settings: () => request<SettingsWithSchedule>('/api/settings'),
   saveSettings: (patch: Partial<Settings>) =>
     request<SettingsWithSchedule>('/api/settings', { method: 'PUT', body: JSON.stringify(patch) }),
-  syncWatchlist: () => request<SyncJob>('/api/sync/watchlist', { method: 'POST' }),
+  syncAll: () => request<SyncJob>('/api/sync/all', { method: 'POST' }),
   syncStatus: (id?: string) => request<SyncJob | null>(`/api/sync/status${id ? `?id=${id}` : ''}`),
   cancelSync: (id: string) => request<{ ok: boolean }>(`/api/sync/${id}/cancel`, { method: 'POST' }),
   log: () => request<UpdateLogEntry[]>('/api/log'),

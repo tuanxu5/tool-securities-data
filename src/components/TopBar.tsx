@@ -5,7 +5,7 @@ import { TickerSearch } from './TickerSearch.tsx';
 
 interface Props {
   tickers: TickerInfo[];
-  watchlistCount: number;
+  syncedCount: number;
   term: TermType;
   onSelect: (code: string) => void;
   onOpenList: () => void;
@@ -16,7 +16,7 @@ interface Props {
   onCancel: () => void;
   onSettings: () => void;
   excelCurrentHref: string;
-  excelWatchlistHref: string;
+  excelAllHref: string;
   currentCode: string;
 }
 
@@ -90,13 +90,13 @@ export const TopBar = memo(function TopBar(p: Props) {
               <button
                 className="btn-icon hidden sm:inline-flex xl:hidden"
                 onClick={p.onSyncAll}
-                title="Kiểm tra quý mới cho cả danh mục"
-                aria-label="Cập nhật danh mục"
+                title="Kiểm tra quý mới cho toàn bộ mã"
+                aria-label="Cập nhật toàn bộ"
               >
                 <RefreshCw className="size-4" />
               </button>
-              <button className="btn-ghost hidden xl:inline-flex" onClick={p.onSyncAll} title="Kiểm tra quý mới cho cả danh mục">
-                <RefreshCw className="size-4" /> Cập nhật danh mục
+              <button className="btn-ghost hidden xl:inline-flex" onClick={p.onSyncAll} title="Kiểm tra quý mới cho toàn bộ mã">
+                <RefreshCw className="size-4" /> Cập nhật toàn bộ
               </button>
             </>
           )}
@@ -116,10 +116,12 @@ export const TopBar = memo(function TopBar(p: Props) {
                     <span className="text-xs text-slate-500">Dashboard + biểu đồ động cho riêng mã đang xem</span>
                   </span>
                 </a>
-                <a href={p.excelWatchlistHref} onClick={() => setMenu(false)} className="flex items-start gap-3 rounded-lg p-3 hover:bg-slate-50">
+                <a href={p.excelAllHref} onClick={() => setMenu(false)} className="flex items-start gap-3 rounded-lg p-3 hover:bg-slate-50">
                   <FileSpreadsheet className="mt-0.5 size-4 shrink-0 text-emerald-600" />
                   <span>
-                    <span className="block text-sm font-semibold text-slate-800">Excel cả danh mục ({p.watchlistCount} mã)</span>
+                    <span className="block text-sm font-semibold text-slate-800">
+                      Excel tất cả mã đã tải ({p.syncedCount} mã)
+                    </span>
                     <span className="text-xs text-slate-500">Gõ mã bất kỳ trong file → chart đổi theo mã & chỉ tiêu</span>
                   </span>
                 </a>

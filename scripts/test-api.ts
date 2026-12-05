@@ -27,10 +27,10 @@ async function get(path: string, init?: RequestInit) {
   return { res, body: body as any, ct };
 }
 
-await check('GET /api/tickers trả ≥261 mã, có nhóm VN30/HOSE', async () => {
+await check('GET /api/tickers trả ≥1500 mã 3 sàn (VN30/HOSE/HNX/UPCoM)', async () => {
   const { res, body } = await get('/api/tickers');
   assert(res.ok, `HTTP ${res.status}`);
-  assert(body.length >= 261, `chỉ có ${body.length}`);
+  assert(body.length >= 1500, `chỉ có ${body.length}`);
   assert(body.filter((t: any) => t.groups.includes('VN30')).length === 30, 'VN30 != 30 mã');
 });
 
@@ -148,15 +148,10 @@ await check('requestDelayMs quá nhỏ bị chặn ≥150ms', async () => {
   assert(after >= 150, `requestDelayMs=${after}`);
 });
 
-await check('Watchlist lọc mã rác / trùng', async () => {
-  const before = (await get('/api/settings')).body.watchlist;
-  const { body } = await get('/api/settings', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ watchlist: ['acb', 'ACB', '../x', '', 'fpt'] }),
-  });
-  await get('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ watchlist: before }) });
-  assert(JSON.stringify(body.watchlist) === JSON.stringify(['ACB', 'FPT']), `watchlist=${JSON.stringify(body.watchlist)}`);
+await check('Settings gọn sạch (không còn trường watchlist thừa)', async () => {
+  const { res, body } = await get('/api/settings');
+  assert(res.ok, `HTTP ${res.status}`);
+  assert(!('watchlist' in body), 'vẫn còn trường watchlist trong settings');
 });
 
 await check('excelPath ngoài thư mục data hoặc không phải .xlsx bị từ chối', async () => {

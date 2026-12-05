@@ -108,7 +108,6 @@ export interface TickerInfo {
 
 export interface SyncJob {
   id: string;
-  kind: 'watchlist' | 'single' | 'all';
   status: 'running' | 'done' | 'error' | 'cancelled';
   total: number;
   done: number;
@@ -121,13 +120,12 @@ export interface SyncJob {
 
 export interface Settings {
   autoUpdate: boolean;
-  /** cron expression, mặc định 18:30 hằng ngày */
+  /** cron expression, mặc định 30 phút/lần từ 7h–22h */
   cron: string;
   /** đường dẫn file Excel tự động ghi đè sau mỗi lần cập nhật */
   excelPath: string;
   /** ghi kèm sheet dữ liệu thô từng mã */
   excelPerTickerSheets: boolean;
-  watchlist: string[];
   requestDelayMs: number;
 }
 

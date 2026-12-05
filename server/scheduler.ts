@@ -1,16 +1,16 @@
 /**
  * Tự động cập nhật:
- *  - Theo lịch (mặc định 30 phút/lần từ 7h–22h): đồng bộ danh mục, có quý mới thì thêm cột, rồi ghi lại Excel.
- *  - Bất cứ khi nào số liệu 1 mã trong danh mục thay đổi (do người dùng mở trang, bấm cập nhật...) -> ghi lại
+ *  - Theo lịch (mặc định 30 phút/lần từ 7h–22h): đồng bộ toàn bộ mã, có quý mới thì thêm cột, rồi ghi lại Excel.
+ *  - Bất cứ khi nào số liệu 1 mã thay đổi (do người dùng mở trang, bấm cập nhật...) -> ghi lại
  *    file Excel trên đĩa sau vài giây, để file lúc nào mở ra cũng là mới nhất.
  */
 import cron, { type ScheduledTask } from 'node-cron';
 import type { Quote, SyncJob } from '../shared/types.ts';
-import { store, writeFileAtomic } from './store.ts';
+import { ALL_SEED_CODES, store, writeFileAtomic } from './store.ts';
 import { startBulkSync, client, events, getJob, getQuote, cachedQuote } from './sync.ts';
 import { buildWorkbook } from './excel.ts';
 
-/** quá nhiều mã thì bỏ sheet số liệu gốc từng mã cho file nhẹ (dữ liệu vẫn đủ trong Data_Quy/Data_Nam) */
+/** Quá nhiều mã thì bỏ sheet số liệu gốc từng mã cho file nhẹ (dữ liệu vẫn đủ trong Data_Quy/Data_Nam) */
 export const MAX_TICKER_SHEETS = 60;
 
 let task: ScheduledTask | undefined;
@@ -39,7 +39,7 @@ export async function getQuotes(codes: string[], opts: { network?: boolean } = {
 
 export async function exportExcelToDisk(codes?: string[], opts: { liveQuotes?: boolean } = {}): Promise<{ path: string; count: number }> {
   const settings = await store.getSettings();
-  const list = codes ?? settings.watchlist;
+  const list = codes ?? (await store.listStockCodes());
   const recs = (await Promise.all(list.map((c) => store.getStock(c)))).filter((r) => !!r);
   if (!recs.length) throw new Error('Chưa có dữ liệu mã nào để xuất Excel');
   const quotes = await getQuotes(
@@ -56,15 +56,9 @@ export async function exportExcelToDisk(codes?: string[], opts: { liveQuotes?: b
   return { path: settings.excelPath, count: recs.length };
 }
 
-export function lastExportInfo() {
-  return lastDiskExport;
-}
-
-/* ---- ghi lại Excel khi dữ liệu thay đổi (debounce) ---- */
+/* ---- Ghi lại Excel khi dữ liệu thay đổi (debounce) ---- */
 let exportTimer: NodeJS.Timeout | undefined;
-events.on('changed', async (code: string) => {
-  const s = await store.getSettings();
-  if (!s.watchlist.includes(code)) return;
+events.on('changed', (code: string) => {
   if (getJob()?.status === 'running') return; // job hàng loạt sẽ tự ghi Excel khi xong
   clearTimeout(exportTimer);
   exportTimer = setTimeout(() => {
@@ -74,25 +68,24 @@ events.on('changed', async (code: string) => {
   }, 30_000);
 });
 
-export async function runWatchlistUpdate(source: 'auto' | 'manual'): Promise<SyncJob> {
+export async function runFullSync(source: 'auto' | 'manual'): Promise<SyncJob> {
   const settings = await store.getSettings();
   client.delayMs = settings.requestDelayMs;
-  return startBulkSync(settings.watchlist, 'watchlist', async (job) => {
+  const targets = [...new Set([...ALL_SEED_CODES, ...(await store.listStockCodes())])];
+  return startBulkSync(targets, async (job) => {
     const addedCount = job.added.reduce((s, a) => s + a.periods.length, 0);
     let message =
       addedCount > 0
         ? `Thêm ${addedCount} kỳ mới cho ${job.added.length} mã: ${job.added.map((a) => `${a.code} (${a.periods.join(', ')})`).join('; ')}`
         : `Đã kiểm tra ${job.done} mã – chưa có quý mới`;
     if (job.errors.length) message += ` · ${job.errors.length} lỗi`;
-    // luôn xuất lại Excel: cập nhật giá hiện tại + số liệu điều chỉnh (soát xét/kiểm toán)
-    // Chỉ lấy giá mạng trực tiếp khi danh mục nhỏ (<= 60 mã), còn 1.500 mã dùng giá cache sẵn để không tốn 5 phút sau mỗi job
     try {
-      const r = await exportExcelToDisk(settings.watchlist, { liveQuotes: settings.watchlist.length <= 60 });
+      const r = await exportExcelToDisk(undefined, { liveQuotes: false });
       message += ` · Excel: ${r.path}`;
     } catch (e) {
       message += ` · Lỗi xuất Excel: ${(e as Error).message}`;
     }
-    // lịch tự động chạy dày -> chỉ ghi nhật ký khi có kỳ mới / lỗi / chạy tay
+    // Lịch tự động chạy dày -> chỉ ghi nhật ký khi có kỳ mới / lỗi / chạy tay
     if (source === 'manual' || addedCount > 0 || job.errors.length) {
       await store.appendLog({ at: new Date().toISOString(), source, message, added: job.added });
     }
@@ -112,7 +105,7 @@ export async function applySchedule() {
     console.warn(`[scheduler] cron không hợp lệ: ${s.cron}`);
     return;
   }
-  task = cron.schedule(s.cron, () => void runWatchlistUpdate('auto'), { timezone: 'Asia/Ho_Chi_Minh' });
+  task = cron.schedule(s.cron, () => void runFullSync('auto'), { timezone: 'Asia/Ho_Chi_Minh' });
   nextRunHint = s.cron;
   console.log(`[scheduler] Tự động cập nhật theo lịch "${s.cron}" (giờ Việt Nam)`);
 }

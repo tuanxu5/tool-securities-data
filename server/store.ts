@@ -16,6 +16,7 @@ export const VN30 = [
   'ACB', 'BID', 'BSR', 'CTG', 'FPT', 'GAS', 'GVR', 'HDB', 'HPG', 'LPB', 'MBB', 'MSN', 'MWG', 'PLX', 'SAB',
   'SHB', 'SSB', 'SSI', 'STB', 'TCB', 'TPB', 'VCB', 'VHM', 'VIB', 'VIC', 'VJC', 'VNM', 'VPB', 'VPL', 'VRE',
 ];
+export const VN30_SET = new Set(VN30);
 
 /** Danh sách đầy đủ 3 sàn HOSE + HNX + UPCoM + VN30 (~1.521 mã) */
 export interface SeedTicker {
@@ -34,9 +35,22 @@ const DEFAULT_SETTINGS: Settings = {
   cron: '*/30 7-22 * * *',
   excelPath: path.join(DATA_DIR, 'exports', 'BaoCaoTaiChinh.xlsx'),
   excelPerTickerSheets: true,
-  watchlist: ALL_SEED_CODES,
   requestDelayMs: 300,
 };
+
+function sanitizeSettings(raw: Partial<Settings> & Record<string, unknown>): Settings {
+  return {
+    autoUpdate: typeof raw.autoUpdate === 'boolean' ? raw.autoUpdate : DEFAULT_SETTINGS.autoUpdate,
+    cron: typeof raw.cron === 'string' && raw.cron.trim() ? raw.cron.trim() : DEFAULT_SETTINGS.cron,
+    excelPath: typeof raw.excelPath === 'string' && raw.excelPath.trim() ? raw.excelPath.trim() : DEFAULT_SETTINGS.excelPath,
+    excelPerTickerSheets:
+      typeof raw.excelPerTickerSheets === 'boolean' ? raw.excelPerTickerSheets : DEFAULT_SETTINGS.excelPerTickerSheets,
+    requestDelayMs:
+      typeof raw.requestDelayMs === 'number' && Number.isFinite(raw.requestDelayMs)
+        ? raw.requestDelayMs
+        : DEFAULT_SETTINGS.requestDelayMs,
+  };
+}
 
 async function ensureDirs() {
   await fs.mkdir(STOCK_DIR, { recursive: true });
@@ -119,6 +133,11 @@ export const store = {
     if (missing.length || Object.keys(saved).length !== summaries.size) {
       flushSummariesSoon();
     }
+    // Tự động chuẩn hoá settings.json trên đĩa nếu còn trường cấu hình cũ
+    const rawSettings = await readJson<Record<string, unknown> | null>(SETTINGS_FILE, null);
+    if (rawSettings && Object.keys(rawSettings).some((k) => !(k in DEFAULT_SETTINGS))) {
+      await writeFileAtomic(SETTINGS_FILE, JSON.stringify(sanitizeSettings(rawSettings), null, 2));
+    }
     version++;
   },
 
@@ -163,13 +182,12 @@ export const store = {
   },
 
   async getSettings(): Promise<Settings> {
-    const s = await readJson<Partial<Settings>>(SETTINGS_FILE, {});
-    return { ...DEFAULT_SETTINGS, ...s };
+    const raw = await readJson<Partial<Settings> & Record<string, unknown>>(SETTINGS_FILE, {});
+    return sanitizeSettings(raw);
   },
 
   async saveSettings(patch: Partial<Settings>): Promise<Settings> {
-    const next = { ...(await this.getSettings()), ...patch };
-    next.watchlist = [...new Set(next.watchlist.map((c) => c.toUpperCase().trim()).filter((c) => /^[A-Z0-9]{2,12}$/.test(c)))];
+    const next = sanitizeSettings({ ...(await this.getSettings()), ...patch });
     await writeFileAtomic(SETTINGS_FILE, JSON.stringify(next, null, 2));
     return next;
   },

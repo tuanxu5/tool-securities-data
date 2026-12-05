@@ -54,39 +54,39 @@ const norm = (s: string) =>
  * Quy tắc map tên chỉ tiêu gốc (khác nhau giữa DN thường / ngân hàng / CTCK / bảo hiểm)
  * sang khoá chuẩn. Thứ tự trong mảng = độ ưu tiên.
  */
-const RULES: Record<MetricKey, { group?: RegExp; name: RegExp }[]> = {
-  eps: [{ name: /^eps/ }],
+const RULES: Record<MetricKey, RegExp[]> = {
+  eps: [/^eps/],
   revenue: [
-    { name: /^doanh thu thuần/ },
-    { name: /^dt từ kd chứng khoán/ },
-    { name: /^doanh thu hoạt động/ },
-    { name: /^thu nhập lãi thuần/ },
-    { name: /^(tổng )?doanh thu/ },
-    { name: /^thu nhập từ hđđt/ }, // quỹ đóng / REIT
+    /^doanh thu thuần/,
+    /^dt từ kd chứng khoán/,
+    /^doanh thu hoạt động/,
+    /^thu nhập lãi thuần/,
+    /^(tổng )?doanh thu/,
+    /^thu nhập từ hđđt/, // quỹ đóng / REIT
   ],
-  grossProfit: [{ name: /^(lợi nhuận gộp|ln gộp)/ }],
+  grossProfit: [/^(lợi nhuận gộp|ln gộp)/],
   profit: [
-    { name: /^lnst thu nhập dn/ },
-    { name: /^tổng lnst/ },
-    { name: /^lợi nhuận sau thuế/ },
-    { name: /^kqhđ ròng được pp/ }, // quỹ: kết quả hoạt động ròng được phân phối
+    /^lnst thu nhập dn/,
+    /^tổng lnst/,
+    /^lợi nhuận sau thuế/,
+    /^kqhđ ròng được pp/, // quỹ: kết quả hoạt động ròng được phân phối
   ],
-  parentProfit: [{ name: /^lnst của cđ/ }, { name: /^lnst công ty mẹ/ }],
-  totalAssets: [{ name: /^tổng (cộng )?tài sản/ }],
-  liabilities: [{ name: /^nợ phải trả/ }],
-  shortLiabilities: [{ name: /^nợ ngắn hạn/ }],
-  equity: [{ name: /^vốn chủ sở hữu/ }, { name: /^vốn và các quỹ/ }, { name: /^tài sản ròng của quỹ/ }],
-  bvps: [{ name: /^bvps/ }, { name: /^giá trị tài sản ròng\/đơn vị quỹ/ }],
-  pe: [{ name: /^p\/e/ }],
-  ros: [{ name: /^ros$/ }],
-  roe: [{ name: /^roe/ }],
-  roa: [{ name: /^roa/ }],
+  parentProfit: [/^lnst của cđ/, /^lnst công ty mẹ/],
+  totalAssets: [/^tổng (cộng )?tài sản/],
+  liabilities: [/^nợ phải trả/],
+  shortLiabilities: [/^nợ ngắn hạn/],
+  equity: [/^vốn chủ sở hữu/, /^vốn và các quỹ/, /^tài sản ròng của quỹ/],
+  bvps: [/^bvps/, /^giá trị tài sản ròng\/đơn vị quỹ/],
+  pe: [/^p\/e/],
+  ros: [/^ros$/],
+  roe: [/^roe/],
+  roa: [/^roa/],
 };
 
 export function resolveMetricName(block: SeriesBlock, key: MetricKey): string | undefined {
   const names = Object.keys(block.metrics);
-  for (const rule of RULES[key]) {
-    const hit = names.find((n) => rule.name.test(norm(n)));
+  for (const pattern of RULES[key]) {
+    const hit = names.find((n) => pattern.test(norm(n)));
     if (hit) return hit;
   }
   return undefined;

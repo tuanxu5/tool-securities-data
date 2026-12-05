@@ -1,6 +1,6 @@
 import { Loader2 } from 'lucide-react';
 import type { MetricDef } from '@shared/types.ts';
-import { cx } from '../lib/format.ts';
+import { cx, kpiGridCols } from '../lib/format.ts';
 
 /** Khối shimmer chuẩn – giữ nguyên kích thước thật để tránh CLS (nhảy layout) */
 export function Bone({ className }: { className?: string }) {
@@ -34,7 +34,7 @@ export function QuoteSkeleton() {
 }
 
 /** Skeleton danh sách mã bên trái */
-export function WatchlistSkeleton({ rows = 12 }: { rows?: number }) {
+export function TickerListSkeleton({ rows = 12 }: { rows?: number }) {
   return (
     <div className="space-y-1 p-1.5" aria-label="Đang tải danh sách mã">
       {Array.from({ length: rows }).map((_, i) => (
@@ -55,19 +55,10 @@ export function WatchlistSkeleton({ rows = 12 }: { rows?: number }) {
 
 /** Skeleton toàn bộ vùng KPI + Biểu đồ + Bảng số liệu – khớp kích thước thật để không giật trang */
 export function DashboardSkeleton({ defs, code }: { defs: MetricDef[]; code: string }) {
-  const gridCols =
-    defs.length === 1
-      ? 'grid-cols-1'
-      : defs.length === 2
-        ? 'grid-cols-1 sm:grid-cols-2'
-        : defs.length === 3
-          ? 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3'
-          : 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-4';
-
   return (
     <div className="space-y-5" role="status" aria-live="polite" aria-label={`Đang tải dữ liệu ${code}`}>
       {/* KPI cards */}
-      <div className={cx('grid gap-4', gridCols)}>
+      <div className={cx('grid gap-4', kpiGridCols(defs.length))}>
         {defs.map((d) => (
           <div key={d.key} className="card relative overflow-hidden p-4">
             <div className="absolute inset-x-0 top-0 h-0.5" style={{ background: d.color }} />

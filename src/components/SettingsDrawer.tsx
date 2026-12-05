@@ -25,19 +25,15 @@ interface Props {
 export function SettingsDrawer({ open, onClose, settings, onSaved }: Props) {
   const toast = useToast();
   const [draft, setDraft] = useState(settings);
-  const [watchText, setWatchText] = useState('');
   const [log, setLog] = useState<UpdateLogEntry[]>([]);
   const [saving, setSaving] = useState(false);
   const [writing, setWriting] = useState(false);
   const [prevOpen, setPrevOpen] = useState(open);
 
-  // đồng bộ bản nháp mỗi khi mở drawer
+  // Đồng bộ bản nháp mỗi khi mở drawer
   if (open !== prevOpen) {
     setPrevOpen(open);
-    if (open && settings) {
-      setDraft(settings);
-      setWatchText(settings.watchlist.join(', '));
-    }
+    if (open && settings) setDraft(settings);
   }
 
   useEffect(() => {
@@ -65,17 +61,12 @@ export function SettingsDrawer({ open, onClose, settings, onSaved }: Props) {
   const save = async () => {
     setSaving(true);
     try {
-      const watchlist = watchText
-        .split(/[\s,;]+/)
-        .map((s) => s.trim().toUpperCase())
-        .filter(Boolean);
       const s = await api.saveSettings({
         autoUpdate: draft.autoUpdate,
         cron: draft.cron,
         excelPath: draft.excelPath,
         excelPerTickerSheets: draft.excelPerTickerSheets,
         requestDelayMs: draft.requestDelayMs,
-        watchlist,
       });
       onSaved(s);
       toast('success', 'Đã lưu cài đặt', s.autoUpdate ? `Tự động cập nhật: ${s.cron}` : 'Đã tắt tự động cập nhật');
@@ -147,16 +138,6 @@ export function SettingsDrawer({ open, onClose, settings, onSaved }: Props) {
               />
               {!isPreset && <p className="text-[11px] text-slate-400">Biểu thức cron tuỳ chỉnh</p>}
             </div>
-          </section>
-
-          <section className="space-y-2">
-            <span className="text-xs font-semibold text-slate-500">Danh mục theo dõi (cách nhau bởi dấu phẩy)</span>
-            <textarea
-              value={watchText}
-              onChange={(e) => setWatchText(e.target.value.toUpperCase())}
-              rows={4}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs focus:border-brand-500 focus:outline-none"
-            />
           </section>
 
           <section className="space-y-3">

@@ -54,10 +54,6 @@ export function useQuery<T>(key: string | null, fn: () => Promise<T>) {
   return { ...state, reload, mutate };
 }
 
-export function useStock(code: string | null, term: TermType) {
-  return useQuery(code ? `stock:${code}:${term}` : null, () => api.stock(code!, term));
-}
-
 /** Khi quay lại tab (sau ít nhất `minGapMs`) thì gọi `fn` */
 function useOnRefocus(fn: () => void, minGapMs: number) {
   const fnRef = useRef(fn);
@@ -272,7 +268,7 @@ export function useSyncJob(onFinish?: (job: SyncJob) => void) {
   }, [running]);
 
   const start = useCallback(async () => {
-    const j = await api.syncWatchlist();
+    const j = await api.syncAll();
     setJob(j);
   }, []);
   const cancel = useCallback(async () => {

@@ -12,7 +12,7 @@ import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import type { MetricKey, Quote, StockRecord, TermType } from '../shared/types.ts';
 import { BUSINESS_TYPES, METRICS, METRIC_MAP, continuousPeriods, periodLabel, resolveMetricName } from '../shared/metrics.ts';
-import { VN30 } from './store.ts';
+import { SEED_MAP, VN30_SET } from './store.ts';
 
 const MAXK = 120; // số ô tối đa cho 1 chuỗi biểu đồ (30 năm theo quý)
 const FIRST_DATA_COL = 7; // cột G
@@ -223,7 +223,7 @@ export async function buildWorkbook(records: StockRecord[], opts: ExcelOptions =
     row.getCell(1).value = r.code;
     row.getCell(2).value = r.name ?? '';
     row.getCell(3).value = BUSINESS_TYPES[r.businessType ?? 1] ?? '';
-    row.getCell(4).value = VN30.includes(r.code) ? 'VN30' : '';
+    row.getCell(4).value = SEED_MAP.get(r.code)?.groups.join(', ') ?? (VN30_SET.has(r.code) ? 'VN30' : '');
     row.getCell(5).value = r.quarter.periods.length ? periodLabel(r.quarter.periods[r.quarter.periods.length - 1].key) : '';
   });
   METRICS.forEach((m, i) => {

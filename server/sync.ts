@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 import type { Quote, StockRecord, SyncJob } from '../shared/types.ts';
 import { isTradingHours, periodLabel } from '../shared/metrics.ts';
 import { mergeInto, VietstockClient, type RequestPriority } from './vietstock.ts';
-import { SEED_MAP, store, VN30 } from './store.ts';
+import { SEED_MAP, store, VN30_SET } from './store.ts';
 import { ensureLogo } from './logos.ts';
 import { HttpError, normalizeCode } from './errors.ts';
 
@@ -155,6 +155,7 @@ export function cachedQuote(code: string): Quote | undefined {
 }
 
 /** ---------------- Job chạy nền cho nhiều mã ---------------- */
+const MAX_FINISHED_JOBS = 20;
 const jobs = new Map<string, SyncJob>();
 let activeJob: SyncJob | undefined;
 const cancelFlags = new Set<string>();
@@ -165,21 +166,19 @@ export function getJob(id?: string): SyncJob | undefined {
 }
 
 export function cancelJob(id: string) {
-  cancelFlags.add(id);
+  if (jobs.has(id)) cancelFlags.add(id);
 }
 
 export function startBulkSync(
   codes: string[],
-  kind: SyncJob['kind'],
   onDone?: (job: SyncJob) => Promise<void> | void,
 ): SyncJob {
   if (activeJob?.status === 'running') return activeJob;
-  // Ưu tiên đồng bộ các mã VN30 -> HOSE -> HNX -> UPCoM và các mã đã có sẵn dữ liệu trước
+  // Ưu tiên đồng bộ các mã đã có sẵn dữ liệu và theo thứ tự VN30 -> HOSE -> HNX -> UPCoM
   const summaries = store.getSummaries();
-  const vn30Set = new Set(VN30);
-  const ordered = [...codes].sort((a, b) => {
+  const ordered = [...new Set(codes)].sort((a, b) => {
     const rank = (c: string) => {
-      if (vn30Set.has(c)) return 0;
+      if (VN30_SET.has(c)) return 0;
       const g = SEED_MAP.get(c)?.groups ?? [];
       if (g.includes('HOSE')) return 1;
       if (g.includes('HNX')) return 2;
@@ -192,7 +191,6 @@ export function startBulkSync(
 
   const job: SyncJob = {
     id: randomUUID(),
-    kind,
     status: 'running',
     total: ordered.length,
     done: 0,
@@ -201,29 +199,37 @@ export function startBulkSync(
     errors: [],
   };
   jobs.set(job.id, job);
+  if (jobs.size > MAX_FINISHED_JOBS) {
+    const oldest = jobs.keys().next().value;
+    if (oldest && oldest !== job.id) jobs.delete(oldest);
+  }
   activeJob = job;
   void (async () => {
-    for (const code of ordered) {
-      if (cancelFlags.has(job.id)) {
-        job.status = 'cancelled';
-        break;
-      }
-      job.current = code;
-      try {
-        const r = await syncStock(code, { priority: 'low' });
-        if (r.addedQuarters.length) job.added.push({ code, periods: r.addedQuarters.map(periodLabel) });
-      } catch (e) {
-        job.errors.push({ code, message: (e as Error).message });
-      }
-      job.done++;
-    }
-    if (job.status === 'running') job.status = 'done';
-    job.current = undefined;
-    job.finishedAt = new Date().toISOString();
     try {
-      await onDone?.(job);
-    } catch (e) {
-      job.errors.push({ code: '*', message: `Hậu xử lý lỗi: ${(e as Error).message}` });
+      for (const code of ordered) {
+        if (cancelFlags.has(job.id)) {
+          job.status = 'cancelled';
+          break;
+        }
+        job.current = code;
+        try {
+          const r = await syncStock(code, { priority: 'low' });
+          if (r.addedQuarters.length) job.added.push({ code, periods: r.addedQuarters.map(periodLabel) });
+        } catch (e) {
+          job.errors.push({ code, message: (e as Error).message });
+        }
+        job.done++;
+      }
+      if (job.status === 'running') job.status = 'done';
+      job.current = undefined;
+      job.finishedAt = new Date().toISOString();
+      try {
+        await onDone?.(job);
+      } catch (e) {
+        job.errors.push({ code: '*', message: `Hậu xử lý lỗi: ${(e as Error).message}` });
+      }
+    } finally {
+      cancelFlags.delete(job.id);
     }
   })();
   return job;
