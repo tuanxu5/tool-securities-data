@@ -103,6 +103,18 @@ export default function App() {
 
   const select = useCallback((c: string) => setPrefs({ code: c.toUpperCase() }), [setPrefs]);
 
+  // Đồng bộ khi người dùng bấm Back/Forward trình duyệt hoặc đổi #MÃ trên thanh địa chỉ
+  useEffect(() => {
+    const onHash = () => {
+      const h = decodeURIComponent(location.hash.slice(1)).toUpperCase().trim();
+      if (/^[A-Z0-9]{2,12}$/.test(h)) {
+        setPrefsState((p) => (p.code === h ? p : { ...p, code: h }));
+      }
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
   // Đang tải hàng loạt: mỗi 20 mã mới làm mới danh sách 1 lần để không re-render liên tục 1.521 mã
   const syncBatch = Math.floor((sync.job?.done ?? 0) / 20);
   const reloadTickers = tickersQ.reload;
